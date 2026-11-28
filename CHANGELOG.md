@@ -4,6 +4,36 @@ What changed in each version. `mirror.py --version` (`contribution-mirror --vers
 version you have; the setup page shows it under its title. To update a checkout: `git pull`. An installed copy:
 `pipx install --force <wheel URL>` with the wheel of the newest release, or `pipx install --force .` from a checkout.
 
+## 1.3.0 (2026-11-28)
+
+### Changed
+- **Projects listed by URL are cloned once and kept**, in `~/contribution-mirror-clones` (owner-only), so each run only
+  fetches their new commits instead of cloning the whole history again. The clone of a project you remove from the list
+  is deleted by the next run. `MIRROR_CLONE_CACHE` chooses another folder (keep it out of a cloud-synced one: the clones
+  hold your work repos' commit history); `MIRROR_CLONE_CACHE=off` brings back temporary clones, deleted after each run.
+
+### Faster
+- Commits and pull requests / reviews are read at the same time, and several hosts are asked at the same time; looking
+  up the login for one host no longer waits for another.
+- GitHub reviews are read with GraphQL, 50 pull requests per request, instead of one request per pull request (REST is
+  still used for anything GraphQL cannot answer, and on a server without GraphQL).
+- Kept clones have a commit-graph, updated by every fetch, so reading their history is faster.
+- A wait for a host's rate limit of 10 s or more is printed, instead of a silent pause.
+
+### Security
+- Windows: a desktop notification whose text held a typographic quote (a folder named `Alex’s work`) could end the
+  PowerShell string and run the rest as a command. The text now reaches PowerShell through environment variables, never
+  inside the script. On Linux, a notification text starting with `-` is no longer read as an option.
+- `git credential fill` (finding a login) and the page's **Check** of the mirror repo no longer read the git config of
+  the folder the tool was started in, which could name a program to run.
+- Windows: `git`, `ssh` and the other programs the tool starts are never taken from the current folder.
+- The push safety check compares the host too, not only `owner/repo`: the same repo name on another host is refused.
+- `schedule install --timezone` accepts only a time-zone name (as the page did), so it cannot add lines to the systemd timer.
+- API answers over 32 MB are refused, and a `Retry-After` given as a date (or any unreadable rate-limit header) is
+  handled instead of failing that host's scan.
+- CI: actions pinned to commits, read-only workflow token, no token left in the checkout, a fixed uv version, and
+  Dependabot updates for the actions. The build backend (`setuptools`) is bounded to versions known to work.
+
 ## 1.2.0 (2026-11-21)
 
 ### New

@@ -1,0 +1,10 @@
+# Proposes updates to the pinned GitHub Actions (the tool itself has no dependencies). Updates wait a week after a
+# release, so a compromised release has time to be found before it is proposed here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

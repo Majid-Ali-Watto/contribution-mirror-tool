@@ -46,8 +46,14 @@ a plain command that also works without make.
 - **Never leak a token.** Every user-visible or logged message that can contain a URL goes through
   `logsetup.redact()` (`warn()` already does). Tokens reach git only through the environment (`gitutil.token_env`),
   never the command line. `gitutil.child_env()` strips `WORK_*TOKEN` from every program the tool starts.
-- **Never modify work repos** beyond `git fetch` (no `--prune`, no checkout/merge). Temporary clones are always deleted
-  (`gitutil.rmtree` handles read-only Windows pack files).
+- **Never modify work repos** beyond `git fetch` (no `--prune`, no checkout/merge). Clones of URL entries are kept in
+  the clone cache (default `settings.CLONE_CACHE`, owner-only; `scan.prune_cache` deletes those of unlisted projects) or,
+  with `MIRROR_CLONE_CACHE=off`, are temporary and always deleted (`gitutil.rmtree` handles read-only Windows pack files).
+- **Never run git about no repo in the current folder.** `git credential fill`, `git ls-remote` and similar read the
+  current folder's repo config, which can run programs: pass `cwd=gitutil.NEUTRAL_CWD` (tested in `test_credentials.py`).
+  On Windows `cli.main` sets `NoDefaultCurrentDirectoryInExePath`, so `git.exe` is never taken from the current folder.
+- **No text inside a script.** A notification's text reaches PowerShell through environment variables (`notify.WIN_*`),
+  never inside `-Command` (PowerShell also ends strings at typographic quotes).
 - **Tests are offline and isolated**: no network, no real git config (`_path.GIT_ENV`), no real tokens. Tests run
   with `ResourceWarning` as an error, so close every file, socket and subprocess pipe.
 - The user's settings file (`.env`) and project list (`repos.json`) are private and never part of the repo: they live in
@@ -67,7 +73,7 @@ a plain command that also works without make.
 | `doctor.py` | `doctor`: read-only checks with a fix each (`Check(status, name, detail, fix)`; `--json` for the page, which adds `check_schedule` itself from `schedule_ops`). Must never write, fetch into a work repo or push |
 | `config.py`, `envfile.py`, `settings.py` | Where the files are (`settings.py`, rules in its docstring), the settings file (parsed, never executed), `setup`; `envfile.update` (with `update_text`; `read` for the values) edits it in place. Constants |
 | `repos.py` | The project list, `repos.json` (paths and URLs in one `"repos"` list; `"paused"` names entries runs skip; legacy `"remote_repos"` still read). `read_entries` returns a `ProjectList(entries, paused, legacy)`; `select_sources` returns (repos, URLs, paused (repos, URLs)). The page's helpers: `save_entries`, `clean_entries`, `check_entry`, `find_under` |
-| `scan.py`, `gitutil.py` | Fetch/clone in parallel, stream `git log`, count each commit once across repos. Temporary clones go in `<log_dir>/tmp`; `clear_tmp` empties it at the start of each run |
+| `scan.py`, `gitutil.py` | Fetch/clone in parallel, stream `git log`, count each commit once across repos. Kept clones (with a commit-graph) in the clone cache, pruned by `prune_cache`; temporary clones (cache `off`) go in `<log_dir>/tmp`; `clear_tmp` empties it at the start of each run |
 | `mirror_repo.py` | Read mirror dates, reconcile with the remote, write via one `git fast-import`. `ensure_repo` writes only to a repo marked `contribution-mirror.mirror=true` (or one with only mirror commits, then marked) |
 | `push.py` | Remote safety check, push, https-token fallback (token must own the mirror on GitHub/GitLab/Gitea; elsewhere only the credential helper) |
 | `credentials.py`, `providers/` | Find logins, pick the work account, one file per host API |
@@ -95,8 +101,15 @@ a plain command that also works without make.
 - **Mirror marker:** a new mirror is marked `contribution-mirror.mirror=true`. An existing folder without the mark is used only
   if all its commits are mirror commits (then it is marked); otherwise the run refuses. A personal repo that started with a
   README is refused on purpose: its owner marks the clone by hand (see `docs/configuration.md`).
-- **Temporary clones** live in `<log_dir>/tmp` (owner-only, never the system temp folder). `clear_tmp` empties it at the start
-  of each run, under the run lock, so a killed run leaves nothing behind for long.
+- **Clones of URL entries** are kept in the clone cache by default (`config.clone_cache_dir`: `MIRROR_CLONE_CACHE`, empty =
+  `settings.CLONE_CACHE`, `off` = temporary). `prune_cache` runs only when the whole list was read (no `--src`, no
+  `--no-fetch`) and deletes only folders named like `cache_path` names them. **Temporary clones** live in `<log_dir>/tmp`
+  (owner-only, never the system temp folder). `clear_tmp` empties it at the start of each run, under the run lock, so a
+  killed run leaves nothing behind for long.
+- **The commit scan and the PR/review scan run at the same time** (`cli._background`), and hosts are scanned in parallel
+  (`activity.HOST_WORKERS`): `Creds.pick` locks per host, and output that the page parses is printed after both finish.
+- **GitHub reviews** come from GraphQL (`providers/github.graphql_reviews`, `Api.post`, 50 PRs per query); anything it cannot
+  answer falls back to REST `pr_reviews`. `_server.FakeHost` routes POSTs too (a callable route gets the JSON body).
 - **Run output is an interface:** the page reads `SUMMARY` and `repo <label>: ...` lines through `report.parse_result`. Labels
   are `api:pull-requests`, `api:reviews`, `api:issues` and `remote:<name>`; keep the formats or update `report.py` and its
   tests together.

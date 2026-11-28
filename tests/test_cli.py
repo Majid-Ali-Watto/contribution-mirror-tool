@@ -130,5 +130,15 @@ class ClearErrors(EndToEnd):
         self.assertIn("https://***@github.com/o/r.git", text)
 
 
+
+class Background(unittest.TestCase):
+    def test_result_and_error_come_back_to_the_caller(self):
+        self.assertEqual(cli._background(lambda x, y: x + y, 2, 3)(), 5)
+        def boom():
+            raise RuntimeError("api down")
+        with self.assertRaisesRegex(RuntimeError, "api down"):
+            cli._background(boom)()
+
+
 if __name__ == "__main__":
     unittest.main()

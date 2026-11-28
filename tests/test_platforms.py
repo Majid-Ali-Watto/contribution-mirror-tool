@@ -13,27 +13,34 @@ HOME = {"linux": "/home/u", "macos": "/Users/u", "windows": r"C:\Users\u"}
 
 class Notifications(unittest.TestCase):
     def test_linux(self):
-        cmd = notify.command("T", "M", urgent=True, platform="linux")
+        cmd, env = notify.command("T", "M", urgent=True, platform="linux")
         self.assertEqual(cmd[:4], ["notify-send", "-u", "critical", "-a"])
-        self.assertEqual(notify.command("T", "M", platform="linux")[2], "normal")
+        self.assertEqual(notify.command("T", "M", platform="linux")[0][2], "normal")
+        self.assertEqual(env, {})
+
+    def test_linux_text_is_never_an_option(self):
+        cmd, _ = notify.command("-t", "--help", platform="linux")
+        self.assertEqual(cmd[-3:], ["--", "-t", "--help"])
 
     def test_macos_escapes_quotes(self):
-        cmd = notify.command('He said "hi"', 'a\\b "c"', platform="darwin")
+        cmd, _ = notify.command('He said "hi"', 'a\\b "c"', platform="darwin")
         self.assertEqual(cmd[0], "osascript")
         self.assertIn('with title "He said \\"hi\\""', cmd[2])
         self.assertIn('display notification "a\\\\b \\"c\\""', cmd[2])
 
-    def test_windows_escapes_single_quotes_and_hides_the_window(self):
-        cmd = notify.command("It's", "don't", platform="win32")
-        self.assertEqual(cmd[:4], ["powershell", "-NoProfile", "-WindowStyle", "Hidden"])
-        self.assertIn("'It''s'", cmd[-1])
-        self.assertIn("'don''t'", cmd[-1])
+    def test_windows_text_goes_through_the_environment_and_the_window_is_hidden(self):
+        title, message = "It's", "C:\\Alex\u2019s work'); Remove-Item x; ('\u2018 $(whoami) `n"
+        cmd, env = notify.command(title, message, platform="win32")
+        self.assertEqual(cmd[:5], ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden"])
+        self.assertEqual(env, {notify.WIN_TITLE: title, notify.WIN_MESSAGE: message})
+        self.assertEqual(cmd[-1], notify.WIN_SCRIPT)                 # the script is fixed: no text is ever inside it
+        self.assertNotIn("Alex", " ".join(cmd))
 
     def test_unknown_platform_means_no_notification_not_an_error(self):
-        self.assertIsNone(notify.command("T", "M", platform="plan9"))
+        self.assertEqual(notify.command("T", "M", platform="plan9"), (None, {}))
 
     def test_a_missing_tool_never_raises(self):
-        with unittest.mock.patch.object(notify, "command", lambda *a, **k: ["definitely-not-installed-xyz"]):
+        with unittest.mock.patch.object(notify, "command", lambda *a, **k: (["definitely-not-installed-xyz"], {"X": "y"})):
             notify.notify("T", "M")
 
 
@@ -55,6 +62,13 @@ class Systemd(unittest.TestCase):
 
     def test_no_timezone_means_local_time(self):
         self.assertIn("OnCalendar=*-*-* 18:00:00\n", schedule.render_systemd("/p")["contribution-mirror.timer"])
+
+    def test_a_timezone_cannot_add_lines_to_the_timer(self):
+        self.assertIn("18:00:00 Europe/London\n", schedule.render_systemd("/p", timezone="Europe/London")
+                      ["contribution-mirror.timer"])
+        for bad in ("UTC\nOnStartupSec=1s", "Europe/London ExecStart=x", "../x"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "time zone"):
+                schedule.plan("install", "linux", PY["linux"], timezone=bad, home=HOME["linux"])
 
     def test_install_plan_for_linux(self):
         files, cmds, dels = schedule.plan("install", "linux", PY["linux"], home=HOME["linux"])

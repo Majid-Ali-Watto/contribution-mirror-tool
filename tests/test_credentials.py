@@ -1,9 +1,11 @@
 import os
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
 import _path  # noqa: F401
-from contribution_mirror import credentials
+from contribution_mirror import credentials, push
 from contribution_mirror.providers import GENERIC, PROVIDERS, Token
 
 REPOS = {"github.com": ["Org/work-repo"]}
@@ -166,6 +168,64 @@ class ReusingLastRunsAccount(unittest.TestCase):
             p = credentials.Creds(REPOS, None, {"github.com": ("gh:me-work", "me-work")}).pick("github.com")
         self.assertEqual(p.login, "me-work")                 # found by scoring, via the other token
         self.assertEqual(p.source, "other")
+
+
+
+class OneHostNeverWaitsForAnother(unittest.TestCase):
+    def test_a_slow_lookup_does_not_block_other_hosts_and_each_host_is_looked_up_once(self):
+        import threading
+        slow_started, release, calls = threading.Event(), threading.Event(), []
+
+        def choose(self, scope):
+            calls.append(scope)
+            if scope == "slow.example":
+                slow_started.set()
+                release.wait(5)
+            return scope
+        with mock.patch.object(credentials.Creds, "_choose", choose):
+            creds = credentials.Creds({}, None)
+            t = threading.Thread(target=creds.pick, args=("slow.example",))
+            t.start()
+            self.assertTrue(slow_started.wait(5))
+            self.assertEqual(creds.pick("fast.example"), "fast.example")        # answered while the slow one runs
+            release.set()
+            t.join(5)
+            self.assertEqual(creds.pick("slow.example"), "slow.example")
+        self.assertEqual(sorted(calls), ["fast.example", "slow.example"])
+
+
+class CurrentFolderConfigIsNeverRead(unittest.TestCase):
+    """`git credential fill` and `git ls-remote` read the config of the repo they start in, and that config can run a
+    program. The current folder may be any folder (a downloaded project), so they must not run there."""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="mirror-cwd-")
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+        self.marker = os.path.join(self.tmp, "RAN")
+        repo = os.path.join(self.tmp, "hostile")
+        _path.make_repo(repo, [])
+        script = os.path.join(self.tmp, "planted.sh")
+        with open(script, "w") as f:
+            f.write(f'#!/bin/sh\necho ran > "{self.marker}"\necho username=x\necho password=PLANTED\n')
+        os.chmod(script, 0o755)
+        git = lambda *a: subprocess.run(["git", "-C", repo, "config", *a], check=True, env=_path.GIT_ENV)
+        git("credential.helper", "!" + script.replace("\\", "/"))
+        self.target = os.path.join(self.tmp, "elsewhere")
+        _path.make_repo(self.target, [("a@x", "2026-01-01T10:00:00+00:00")])
+        git(f"url.{self.target}.insteadOf", "git@git.example.invalid:o/r.git")      # where this config sends it
+        cwd = os.getcwd()
+        os.chdir(repo)
+        self.addCleanup(os.chdir, cwd)
+
+    @unittest.skipIf(os.name == "nt", "the planted helper is a shell script")
+    def test_credential_helper_of_the_current_folder_is_not_run(self):
+        with mock.patch.dict(os.environ, _path.GIT_ENV, clear=True):
+            self.assertIsNone(credentials.helper_token("git.example.invalid"))
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_check_remote_ignores_the_current_folders_config(self):
+        with mock.patch.dict(os.environ, _path.GIT_ENV, clear=True):
+            ok, _ = push.check_remote("git@git.example.invalid:o/r.git")
+        self.assertFalse(ok)                      # the host does not exist; the folder's insteadOf was not followed
 
 
 if __name__ == "__main__":

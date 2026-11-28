@@ -41,6 +41,12 @@ class Client(unittest.TestCase):
             host.routes["/x"] = lambda q: next(answers)
             self.assertEqual(Api(host.url).get("/x"), {"ok": True})
 
+    def test_an_oversized_answer_is_refused(self):
+        with FakeHost() as host, mock.patch.object(httpapi, "MAX_RESPONSE", 50):
+            host.routes["/x"] = (200, {"data": "y" * 100})
+            with self.assertRaisesRegex(ApiError, "larger than"):
+                Api(host.url).get("/x")
+
     def test_a_link_to_another_host_is_never_followed(self):
         with FakeHost() as host:
             with self.assertRaisesRegex(ValueError, "another host"):
@@ -62,6 +68,45 @@ class TokensStayOnHttps(unittest.TestCase):
         Api("https://api.github.com")
         Api("http://127.0.0.1:1234")
         Api("http://localhost:1234")
+
+
+
+class WaitBeforeRetry(unittest.TestCase):
+    NOW = 1_800_000_000.0
+
+    def wait(self, status, headers, attempt=0):
+        return httpapi.wait_seconds(status, headers, attempt, now=self.NOW)
+
+    def test_retry_after_in_seconds_or_as_a_date(self):
+        self.assertEqual(self.wait(429, {"retry-after": "7"}), 7)
+        self.assertEqual(self.wait(503, {"retry-after": "Thu, 01 Jan 1970 00:00:00 GMT"}), 0)   # a date in the past
+        from email.utils import formatdate
+        self.assertAlmostEqual(self.wait(429, {"retry-after": formatdate(self.NOW + 30, usegmt=True)}), 30, delta=1)
+
+    def test_rate_limit_reset(self):
+        self.assertEqual(self.wait(403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(self.NOW) + 20)}), 21)
+        self.assertEqual(self.wait(403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(self.NOW) - 99)}), 0)
+
+    def test_unreadable_headers_fall_back_to_backoff_instead_of_failing(self):
+        self.assertEqual(self.wait(429, {"retry-after": "soon"}, attempt=2), 4)
+        self.assertEqual(self.wait(403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "tomorrow"}, attempt=1), 2)
+
+    def test_forbidden_without_a_rate_limit_is_not_retried(self):
+        self.assertIsNone(self.wait(403, {}))
+        self.assertIsNone(self.wait(429, {"x-ratelimit-remaining": "12"}))
+
+    def test_server_errors_back_off_and_every_wait_is_capped(self):
+        self.assertEqual(self.wait(500, {}, attempt=3), 8)
+        self.assertEqual(self.wait(429, {"retry-after": "3600"}), httpapi.MAX_WAIT)
+
+    def test_a_long_wait_is_announced(self):
+        with FakeHost() as host, mock.patch.object(httpapi.time, "sleep"), \
+                mock.patch.object(httpapi, "warn") as warn, \
+                mock.patch.object(httpapi, "wait_seconds", lambda *a: 30):
+            answers = iter([(503, {}), (200, {"ok": True})])
+            host.routes["/x"] = lambda q: next(answers)
+            Api(host.url).get("/x")
+        self.assertIn("retrying in 30s", warn.call_args[0][0])
 
 
 if __name__ == "__main__":

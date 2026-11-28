@@ -1,7 +1,10 @@
 # Packaging metadata only: the tool has no dependencies (standard library, Python 3.9+). Running it from a checkout
 # (`python3 -I src/mirror.py ...`) needs none of this; it lets `pipx install .` give you a `contribution-mirror` command.
+# The build backend is the only third-party code `pipx install .` runs (fetched from PyPI at install time), so it is
+# bounded: a new major release is taken on purpose, after checking that the package still builds (raise the bound
+# then), never on the day it is published.
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=61,<85"]
 build-backend = "setuptools.build_meta"
 
 [project]

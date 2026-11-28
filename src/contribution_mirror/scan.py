@@ -2,6 +2,7 @@
 opt-in cache), in parallel, and count each commit once even if it is in several of the listed repos."""
 import hashlib
 import os
+import re
 import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -54,10 +55,20 @@ def _clone(url, target, creds):
     return env, err
 
 
+def _commit_graph(path, env):
+    """Give a kept clone a commit-graph file, and have every later fetch update it: each run reads the whole history
+    twice (your commits, then co-authored ones), and the graph makes those walks faster. Only an optimisation, so a
+    failure is ignored."""
+    run_git(["-C", path, "config", "fetch.writeCommitGraph", "true"], env, 30)
+    run_git(["-C", path, *QUIET, "commit-graph", "write", "--reachable"], env, 300)
+
+
 def _refresh(path, url, creds):
     """Fetch new commits into a cached clone (the partial-clone filter is remembered by the clone). Returns an error
     or None. The fallback briefly points the clone at the https URL (which never holds a token) and back."""
     env = work_env(batch_ssh=True)
+    if run_git(["-C", path, "config", "--get", "fetch.writeCommitGraph"], env, 30) is not None:
+        _commit_graph(path, env)                       # a clone kept by an older version
     fetch = ["-C", path, *QUIET, "fetch", "--quiet", "--prune", "origin"]
     err = run_git(fetch, env, 300)
     if err and not err.startswith("timed out"):
@@ -77,6 +88,25 @@ def cache_path(cache_dir, url):
     return os.path.join(cache_dir, hashlib.sha256(repo_key(url).encode()).hexdigest()[:20] + ".git")
 
 
+_CACHE_ENTRY = re.compile(r"^[0-9a-f]{20}\.git(\.partial)?$")      # what cache_path names (nothing else is touched)
+
+
+def prune_cache(cache_dir, keep_urls):
+    """Delete the kept clones of projects no longer listed (removed from the list: their history should not stay
+    on disk). Only folders this tool named are considered, so a cache folder shared with other files is safe.
+    Returns how many were deleted."""
+    if not cache_dir or not os.path.isdir(cache_dir):
+        return 0
+    keep = {os.path.basename(cache_path(cache_dir, u)) for u in keep_urls}
+    gone = 0
+    for name in os.listdir(cache_dir):
+        path = os.path.join(cache_dir, name)
+        if _CACHE_ENTRY.match(name) and name not in keep and os.path.isdir(path) and not os.path.islink(path):
+            rmtree(path)
+            gone += 1
+    return gone
+
+
 def clear_tmp(tmp_root):
     """Empty the folder of temporary clones (owner-only). Called at the start of a run, under the run lock: a run that
     was killed (power loss, Windows' Cancel, SIGKILL) cannot clean up after itself, so the next one does."""
@@ -88,10 +118,10 @@ def clear_tmp(tmp_root):
 def remote_dates(url, emails, creds, cache_dir=None, tmp_root=None):
     """Scan a repo that is not cloned locally. Returns ({hash: date}, error-or-None).
 
-    Default: bare, tree-less clone (commits only) into a temp folder (in `tmp_root`) that is deleted afterwards. With a
-    `cache_dir` the clone is kept there and only new commits are fetched on later runs (much faster for big repos,
-    and for hosts that ignore the tree-less filter and send everything); if that fetch fails, the cached copy is
-    still scanned."""
+    With a `cache_dir` (the default for `sync`, see settings.CLONE_CACHE) the bare, tree-less clone (commits only) is
+    kept there and only new commits are fetched on later runs (much faster for big repos, and for hosts that ignore
+    the tree-less filter and send everything); if that fetch fails, the cached copy is still scanned. Without one, the
+    clone goes into a temp folder (in `tmp_root`) that is deleted afterwards."""
     if cache_dir:
         path = cache_path(cache_dir, url)
         if os.path.isdir(path):
@@ -99,7 +129,7 @@ def remote_dates(url, emails, creds, cache_dir=None, tmp_root=None):
             env = work_env()
             note = f"fetch failed, scanned the cached copy: {err}" if err else None
         else:
-            os.makedirs(cache_dir, exist_ok=True)
+            private_dir(cache_dir)                     # commit history of work repos: owner-only
             tmp = path + ".partial"
             if os.path.exists(tmp):
                 rmtree(tmp)
@@ -109,6 +139,7 @@ def remote_dates(url, emails, creds, cache_dir=None, tmp_root=None):
                     rmtree(tmp)
                 return {}, f"clone failed, skipped: {err}"
             run_git(["-C", tmp, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*"], env, 30)
+            _commit_graph(tmp, env)
             os.replace(tmp, path)
             note = None
         try:

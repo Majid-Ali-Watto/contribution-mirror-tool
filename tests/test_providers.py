@@ -7,6 +7,7 @@ from unittest import mock
 import _path  # noqa: F401
 from _server import FakeHost
 from contribution_mirror import providers
+from contribution_mirror.providers import github
 from contribution_mirror.httpapi import Api
 from contribution_mirror.providers import PROVIDERS, Token
 
@@ -165,6 +166,53 @@ class AgainstAFakeHost(unittest.TestCase):
             api = self.api(h, p)
             self.assertEqual(p.whoami(api), "me")
             self.assertEqual(p.fetch(api, "me", [], SINCE), (["2026-02-01T00:00:00Z"], ["2026-03-03T00:00:00Z"]))
+
+    def test_github_reviews_come_from_graphql_in_batches_with_rest_for_the_rest(self):
+        p = PROVIDERS["github"]
+        with FakeHost() as h, mock.patch.object(github, "GRAPHQL_BATCH", 2):
+            items = [{"number": n, "repository_url": f"{h.url}/repos/o/r", "node_id": f"PR_{n}"} for n in (1, 2, 3)]
+            items.append({"number": 4, "repository_url": f"{h.url}/repos/o/r"})             # no node id: REST
+            h.routes["/search/issues"] = lambda q: (200, {"total_count": 0, "items": []} if q["q"].startswith("author:")
+                                                    else {"total_count": 4, "items": items})
+            answers = {"PR_1": {"reviews": {"nodes": [{"submittedAt": "2026-03-01T00:00:00Z"},
+                                                      {"submittedAt": "2025-01-01T00:00:00Z"}],   # before the window
+                                            "pageInfo": {"hasNextPage": False}}},
+                       "PR_2": {"reviews": {"nodes": [], "pageInfo": {"hasNextPage": True}}},   # too many: REST
+                       "PR_3": None}                                                           # not visible: REST
+            h.routes["/graphql"] = lambda body: (200, {"data": {"nodes": [answers[i] for i in body["variables"]["ids"]]}})
+            for n in (2, 3, 4):
+                h.routes[f"/repos/o/r/pulls/{n}/reviews"] = (200, [{"user": {"login": "me"},
+                                                                     "submitted_at": f"2026-03-0{n}T00:00:00Z"}])
+            _, reviews = p.fetch(self.api(h, p), "me", [], SINCE)
+            self.assertEqual(sorted(reviews), ["2026-03-01T00:00:00Z", "2026-03-02T00:00:00Z", "2026-03-03T00:00:00Z",
+                                               "2026-03-04T00:00:00Z"])
+            gql = [r for r in h.requests if r["path"] == "/graphql"]
+            self.assertEqual([r["query"]["variables"]["ids"] for r in gql], [["PR_1", "PR_2"], ["PR_3"]])
+            self.assertEqual({r["method"] for r in gql}, {"POST"})
+            self.assertEqual(gql[0]["query"]["variables"]["login"], "me")
+            self.assertEqual(gql[0]["auth"], "Bearer T")
+            rest = sorted(r["path"] for r in h.requests if r["path"].endswith("/reviews"))
+            self.assertEqual(rest, [f"/repos/o/r/pulls/{n}/reviews" for n in (2, 3, 4)])
+
+    def test_github_without_graphql_asks_each_pull_request_once_and_stops_trying_graphql(self):
+        p = PROVIDERS["github"]
+        with FakeHost() as h, mock.patch.object(github, "GRAPHQL_BATCH", 1):
+            items = [{"number": n, "repository_url": f"{h.url}/repos/o/r", "node_id": f"PR_{n}"} for n in (1, 2)]
+            h.routes["/search/issues"] = lambda q: (200, {"total_count": 0, "items": []} if q["q"].startswith("author:")
+                                                    else {"total_count": 2, "items": items})
+            for n in (1, 2):
+                h.routes[f"/repos/o/r/pulls/{n}/reviews"] = (200, [{"user": {"login": "me"},
+                                                                     "submitted_at": f"2026-03-0{n}T00:00:00Z"}])
+            _, reviews = p.fetch(self.api(h, p), "me", [], SINCE)
+            self.assertEqual(sorted(reviews), ["2026-03-01T00:00:00Z", "2026-03-02T00:00:00Z"])
+            self.assertEqual(len([r for r in h.requests if r["path"] == "/graphql"]), 1)
+
+    def test_graphql_endpoint_next_to_each_kind_of_rest_api(self):
+        for base, expected in (("https://api.github.com", "/graphql"), ("https://ghe.corp.example/api/v3", "/api/graphql"),
+                               ("http://127.0.0.1:9/api/v3/", "/api/graphql")):
+            with self.subTest(base=base):
+                gql = github.graphql_api(Api(base))
+                self.assertEqual((gql.prefix, gql.host), (expected, Api(base).host))
 
     def test_github_score_counts_my_commits(self):
         p = PROVIDERS["github"]

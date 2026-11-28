@@ -103,8 +103,8 @@
               </label>
               <label class="field wide">
                 <span class="label">Clone cache folder</span>
-                <input name="MIRROR_CLONE_CACHE" autocomplete="off" title="Keep the clones of URL projects in this folder between runs, so later runs only fetch new commits. Empty: temporary clones, deleted after each run" placeholder="empty: temporary clones">
-                <span class="help">Keep clones of URL entries between runs (faster for big repos). Keep it private.</span>
+                <input name="MIRROR_CLONE_CACHE" autocomplete="off" title="Where the clones of URL projects are kept between runs, so later runs only fetch new commits. Empty: ~/contribution-mirror-clones. off: temporary clones, deleted after each run" placeholder="empty: ~/contribution-mirror-clones">
+                <span class="help">Clones of URL entries are kept between runs (faster). <code>off</code>: delete after each run. Keep it private, not in a cloud-synced folder.</span>
               </label>
               <label class="field">
                 <span class="label">Only dates from</span>

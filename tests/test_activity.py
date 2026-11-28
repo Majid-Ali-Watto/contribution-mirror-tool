@@ -50,6 +50,17 @@ class Activity(unittest.TestCase):
         self.assertEqual(sum(dict(items)["api:pull-requests"].values()), 2)
         self.assertEqual({s: v[:2] for s, v in who.items()}, {"github.com": ("me", "test"), "gitlab.com": ("me2", "test")})
 
+    def test_hosts_are_asked_at_the_same_time_and_reported_in_list_order(self):
+        import threading
+        both = threading.Barrier(2, timeout=5)                # each fetch waits until the other one has started
+
+        def fetch(api, login, repos, since, paused=frozenset()):
+            both.wait()
+            return [], []
+        picks = {"b.example": pick("b.example", "me", fetch), "a.example": pick("a.example", "me", fetch)}
+        _, out, _ = self.run_activity(picks, {"b.example": ["o/r"], "a.example": ["o/r"]})
+        self.assertLess(out.index("b.example"), out.index("a.example"))
+
     def test_hosts_without_review_data_say_so(self):
         fetch = lambda api, login, repos, since, paused=frozenset(): (["2026-01-01T00:00:00Z"], [])
         _, out, _ = self.run_activity({"bitbucket.org": pick("bitbucket.org", "me", fetch, "Bitbucket Cloud", reviews=False)},

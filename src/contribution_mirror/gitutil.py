@@ -20,6 +20,13 @@ LOG_FORMAT = "--format=%H %ae %aI"
 LOG_REFS = ("--branches", "--tags", "--remotes")
 
 
+# Where git commands that are about no repo in particular run (`git credential fill`, `git ls-remote <url>`): git reads
+# the config of the repo it is started in, and such a config can run programs (credential.helper = !..., core.sshCommand).
+# The current folder may be any folder, so they run from the root of the file system, which no ordinary user can make
+# into a repo (and that git refuses anyway when another user owns it, see safe.directory).
+NEUTRAL_CWD = os.path.abspath(os.sep)
+
+
 def child_env(base=None):
     """A copy of the environment for another program, without this tool's own token variables."""
     return {k: v for k, v in (os.environ if base is None else base).items() if not _SECRET_VARS.match(k)}

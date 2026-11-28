@@ -45,6 +45,48 @@ def pr_reviews(api, repo, number, login, since):
         page += 1
 
 
+GRAPHQL_BATCH = 50          # pull requests per GraphQL query (each brings up to 100 of your reviews)
+REVIEWS_QUERY = """query($ids: [ID!]!, $login: String!) {
+  nodes(ids: $ids) { ... on PullRequest { id reviews(first: 100, author: $login) {
+    nodes { submittedAt } pageInfo { hasNextPage } } } }
+}"""
+
+
+def graphql_api(api):
+    """The GraphQL endpoint next to a REST API: api.github.com -> /graphql, an Enterprise server's /api/v3 ->
+    /api/graphql (WORK_GITHUB_API_URL may name either form)."""
+    prefix = api.prefix
+    return api.at(prefix[:-len("/v3")] + "/graphql" if prefix.endswith("/api/v3") else prefix + "/graphql")
+
+
+def graphql_reviews(api, prs, login, since):
+    """Submission times of `login`'s reviews on `prs` ([(repo, number, node id)]), GRAPHQL_BATCH pull requests per
+    request instead of one request each. Returns (times, the pull requests it could not answer completely): those are
+    asked one by one (pr_reviews), as is everything if the server has no GraphQL (an old Enterprise server)."""
+    gql, times, left = graphql_api(api), [], []
+    with_id = [p for p in prs if p[2]]
+    left += [p for p in prs if not p[2]]
+    for i in range(0, len(with_id), GRAPHQL_BATCH):
+        batch = with_id[i:i + GRAPHQL_BATCH]
+        try:
+            data = gql.post("", {"query": REVIEWS_QUERY, "variables": {"ids": [p[2] for p in batch], "login": login}})
+            nodes = (data or {}).get("data", {}).get("nodes")
+        except Exception:  # noqa: BLE001 - no GraphQL here: the REST calls still work
+            left += with_id[i:]                            # and the next batches would fail the same way
+            break
+        if not isinstance(nodes, list) or len(nodes) != len(batch):
+            left += batch
+            continue
+        for pr, node in zip(batch, nodes):
+            reviews = (node or {}).get("reviews")
+            if not reviews or (reviews.get("pageInfo") or {}).get("hasNextPage"):
+                left.append(pr)                            # not visible this way, or more than 100 reviews by you
+                continue
+            times += [r["submittedAt"] for r in reviews.get("nodes") or []
+                      if r.get("submittedAt") and r["submittedAt"][:10] >= since.isoformat()]
+    return times, left
+
+
 class GitHub(Provider):
     name = "github"
     label = "GitHub"
@@ -97,10 +139,11 @@ class GitHub(Provider):
             prs, reviewed = f_prs.result(), f_rev.result()
         owners = listed_owners(repos)
         pr_times = [i["created_at"] for i in prs if owned_by(repo_of(i), owners, paused)]
-        jobs = [(repo_of(i), i["number"]) for i in reviewed if owned_by(repo_of(i), owners, paused)]
+        jobs = [(repo_of(i), i["number"], i.get("node_id")) for i in reviewed if owned_by(repo_of(i), owners, paused)]
         del prs, reviewed
+        review_times, left = graphql_reviews(api, jobs, login, since)
         with ThreadPoolExecutor(API_WORKERS) as ex:
-            review_times = [t for ts in ex.map(lambda j: pr_reviews(api, j[0], j[1], login, since), jobs) for t in ts]
+            review_times += [t for ts in ex.map(lambda j: pr_reviews(api, j[0], j[1], login, since), left) for t in ts]
         return pr_times, review_times
 
     def fetch_issues(self, api, login, repos, since, paused=frozenset()):

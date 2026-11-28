@@ -73,6 +73,38 @@ class CloneCache(unittest.TestCase):
         self.assertEqual(len(commits), 1)
         self.assertIn("scanned the cached copy", err)
 
+    def test_a_kept_clone_has_a_commit_graph_that_fetches_keep_up_to_date(self):
+        self.scan()
+        cached = scan.cache_path(self.cache, self.url)
+        graph = lambda: os.path.join(cached, "objects", "info", "commit-graph")
+        git = lambda *a: subprocess.run(["git", "-C", cached, *a], capture_output=True, text=True).stdout.strip()
+        self.assertTrue(os.path.isfile(graph()))
+        self.assertEqual(git("config", "fetch.writeCommitGraph"), "true")
+        os.remove(graph())                                                      # as a clone kept by an older version
+        git("config", "--unset", "fetch.writeCommitGraph")
+        commit(self.work, "me@w.com", "2026-03-03T00:00:00Z")
+        commits, err = self.scan()
+        self.assertEqual((len(commits), err), (2, None))
+        self.assertEqual(git("config", "fetch.writeCommitGraph"), "true")
+
+    def test_clones_of_projects_no_longer_listed_are_deleted_and_nothing_else(self):
+        self.scan()
+        other = "https://git.example.com/o/removed.git"
+        stale = scan.cache_path(self.cache, other)
+        os.makedirs(stale)
+        os.makedirs(stale + ".partial")
+        mine = os.path.join(self.cache, "notes")                               # not a name this tool gives
+        os.makedirs(mine)
+        self.assertEqual(scan.prune_cache(self.cache, [self.url]), 2)
+        self.assertEqual(sorted(os.listdir(self.cache)), sorted([os.path.basename(scan.cache_path(self.cache, self.url)),
+                                                                 "notes"]))
+        self.assertEqual(scan.prune_cache(os.path.join(self.tmp.name, "none"), []), 0)
+
+    @unittest.skipIf(os.name == "nt", "folder modes are a Linux/macOS matter")
+    def test_the_cache_folder_is_private(self):
+        self.scan()
+        self.assertEqual(os.stat(self.cache).st_mode & 0o777, 0o700)
+
     def test_without_a_cache_nothing_is_kept(self):
         commits, err = scan.remote_dates(self.url, {"me@w.com"}, NO_LOGIN)
         self.assertEqual((len(commits), err), (1, None))

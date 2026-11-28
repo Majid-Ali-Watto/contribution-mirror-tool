@@ -41,12 +41,15 @@ except what a sync sends anyway. Token values are never shown on it. Details: [G
   login came from, the time of the last run, and a hash of the listed and paused projects, not their names; and what
   kind of server each self-hosted host is). They are owner-only (mode 600 on Linux and macOS), like your settings file
   and project list, and so are the rotated copies of the log.
-- **Temporary clones** of repos you listed by URL, in the `tmp/` folder of your log folder: commit metadata only, deleted
-  when the scan ends, and emptied by the next run if a run was stopped before that. A host that ignores the tree-less filter
-  sends file contents into them while they exist. Only if you set `MIRROR_CLONE_CACHE`, the clones are kept in that folder
-  between runs instead.
+- **Clones** of repos you listed by URL: commit metadata only (authors, dates, messages), kept between runs in
+  `~/contribution-mirror-clones` (owner-only; `MIRROR_CLONE_CACHE` chooses another folder) so each run only fetches new
+  commits. The clone of a project you remove from the list is deleted by the next run. A host that ignores the tree-less
+  filter sends file contents into them too. With `MIRROR_CLONE_CACHE=off` they are temporary instead: in the `tmp/` folder
+  of your log folder, deleted when the scan ends, and emptied by the next run if a run was stopped before that. Do not
+  point `MIRROR_CLONE_CACHE` at a folder that is synced to a cloud drive (Documents often is): that would upload your work
+  repos' commit history.
 
-Delete your log folder at any time; it is rebuilt. To remove the mirrored data, delete the mirror repo on your git host.
+Delete your log folder and the clones folder at any time; they are rebuilt. To remove the mirrored data, delete the mirror repo on your git host.
 
 ## Credentials in output
 
@@ -59,7 +62,8 @@ value of an `Authorization:` header is replaced too. Tokens are not written to t
 Only the hosts you point it at, over the connections your own git and network setup use:
 
 - **Your git hosts** (GitHub, GitLab, Bitbucket, Azure DevOps, Gitea/Forgejo or your own server) for `git fetch`, `git clone`
-  and `git push`, and their **REST APIs** for pull request, review and issue timestamps. Your credentials are sent to the host they
+  and `git push`, and their **APIs** for pull request, review and issue timestamps (REST; on GitHub also GraphQL, a
+  read-only query for your reviews). Your credentials are sent to the host they
   belong to and nowhere else, only over `https` (plain `http` is accepted for `localhost` only), and a link in a response
   pointing to another host is never followed.
 - **A server it does not recognise**, if you list one: up to three requests to its public version endpoints
@@ -68,7 +72,7 @@ Only the hosts you point it at, over the connections your own git and network se
 - **A connectivity check** in the scheduled run: it opens a TCP connection (without sending data) to your mirror's host and
   `github.com` to see whether the network is up.
 
-It also starts programs already on your computer: `git`, `ssh -G` (to resolve a host alias; local only), the optional `gh`,
+It also starts programs already on your computer (found on your `PATH`; on Windows never in the current folder): `git`, `ssh -G` (to resolve a host alias; local only), the optional `gh`,
 `glab` and `az` command line tools (to read a token you already have), and your system's notification command.
 
 Those hosts have their own privacy policies and terms; they see your activity as they normally would, plus the extra requests

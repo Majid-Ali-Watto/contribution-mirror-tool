@@ -5,7 +5,7 @@ import os
 import subprocess
 
 from .credentials import env_tokens, helper_token
-from .gitutil import run_git, token_env, work_env
+from .gitutil import NEUTRAL_CWD, run_git, token_env, work_env
 from .httpapi import Api
 from .logsetup import redact
 from .providers import host_of, provider_for
@@ -118,12 +118,15 @@ def check_remote(remote):
     """Can your normal git setup reach the mirror repo? (`git ls-remote`, never prompts). Returns (ok, message)."""
     if not remote:
         return False, "enter the mirror repo first"
-    if not is_url(remote) and not os.path.exists(os.path.expanduser(remote)):
-        return False, "not a URL, and no such local path"
+    if not is_url(remote):
+        remote = os.path.abspath(os.path.expanduser(remote))
+        if not os.path.exists(remote):
+            return False, "not a URL, and no such local path"
     try:
+        # from a neutral folder: `ls-remote` reads the current folder's repo config (core.sshCommand, insteadOf, ...)
         r = subprocess.run(["git", "ls-remote", "--heads", "--", remote], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=30, env=work_env(batch_ssh=True),
-                           stdin=subprocess.DEVNULL)
+                           stdin=subprocess.DEVNULL, cwd=NEUTRAL_CWD)
     except subprocess.TimeoutExpired:
         return False, "no answer within 30 s"
     except OSError as e:
@@ -136,16 +139,23 @@ def check_remote(remote):
         " (the push may still work with a token found automatically)"
 
 
+def same_repo_key(url):
+    """(real host, owner/repo) of a remote: ssh, https, a token in the URL and an ssh host alias of the same repo all
+    give the same key; the same owner/repo on another host does not."""
+    return real_host(url), repo_key(url)
+
+
 def ensure_remote(cfg):
-    """Connect the mirror to your personal repo on the first run, and refuse any other repo (compared as owner/repo,
-    so ssh, https, tokens in the URL and ssh host aliases are all the same repo)."""
+    """Connect the mirror to your personal repo on the first run, and refuse any other repo (compared by host and
+    owner/repo, so ssh, https, tokens in the URL and ssh host aliases are all the same repo, but the same owner/repo
+    on another host is not)."""
     mirror = cfg.mirror_dir
     if _git(mirror, "remote", "get-url", "origin")[0] != 0:          # first run: connect the mirror to your repo
         code, _, err = _git(mirror, "remote", "add", "origin", cfg.expected_remote)
         if code != 0:
             raise PushError(f"cannot set the mirror's remote: {redact(err)}")
     remote = _git(mirror, "remote", "get-url", "origin")[1]
-    if repo_key(remote) != repo_key(cfg.expected_remote):
+    if same_repo_key(remote) != same_repo_key(cfg.expected_remote):
         raise PushError(f"refusing to push: origin is '{redact(remote)}', expected '{redact(cfg.expected_remote)}'")
 
 

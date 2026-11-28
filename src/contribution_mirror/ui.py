@@ -366,8 +366,10 @@ class App:
             scheduler.parse_time(time_of_day)
         except ValueError as e:
             raise BadRequest(str(e)) from None
-        if timezone and not re.match(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+)*$", timezone):
-            raise BadRequest("time zone: a name such as Europe/London, or empty for local time")
+        try:
+            timezone = scheduler.check_timezone(timezone)
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
         steps = []
         with self.schedule_lock:
             try:

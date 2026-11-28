@@ -1,12 +1,15 @@
 """PRs opened, reviews submitted and issues opened: pick the account(s) per host, choose the scan window, query, and
 label."""
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from .logsetup import say, warn
 from .report import API_PREFIX
 from .state import api_since, projects_key
 from .timeutil import to_utc_z
+
+HOST_WORKERS = 4                  # hosts scanned at the same time (each also runs its own parallel requests)
 
 
 def _reason(e):
@@ -24,15 +27,16 @@ def fetch_activity(creds, repos_by_scope, st, mirror_has_commits, full, explicit
     to use it is a warning rather than a quiet skip. Never raises: commits are mirrored even if an API is down."""
     started = datetime.now(timezone.utc)
     prs, reviews, issues, done, picked = [], [], [], {}, False
-    for scope in repos_by_scope:
+
+    def one_host(scope):
+        """(picked, (pull requests, reviews, issues, done entry, screen line) or None) for one host."""
         try:
             pk = creds.pick(scope)
         except Exception as e:  # noqa: BLE001 - see docstring
             warn(f"PR/review login lookup for {scope} failed, skipped: {_reason(e)}")
-            continue
+            return False, None
         if not pk:
-            continue
-        picked = True
+            return False, None
         skip = (paused or {}).get(scope, [])
         key = projects_key(repos_by_scope[scope], skip)
         since, how = api_since(st, scope, pk.login, mirror_has_commits, full, key)
@@ -44,13 +48,23 @@ def fetch_activity(creds, repos_by_scope, st, mirror_has_commits, full, explicit
             pr_s, rv_s, is_s = ([to_utc_z(t) for t in ts] for ts in (pr_s, rv_s, is_s))
         except Exception as e:  # noqa: BLE001 - see docstring
             warn(f"PR/review fetch for {scope} failed, skipped: {_reason(e)}")
-            continue
-        prs += pr_s
-        reviews += rv_s
-        issues += is_s
-        done[scope] = (pk.login, pk.source, key)
-        say(f"PRs/reviews          : {scope} ({pk.provider.label}) as {pk.login} via {pk.source}, {how}"
-            + ("" if pk.provider.reviews else " [pull requests only]"))
+            return True, None
+        line = (f"PRs/reviews          : {scope} ({pk.provider.label}) as {pk.login} via {pk.source}, {how}"
+                + ("" if pk.provider.reviews else " [pull requests only]"))
+        return True, (pr_s, rv_s, is_s, (pk.login, pk.source, key), line)
+
+    # hosts are independent (their own server, login and rate limit): asked at the same time, reported in list order
+    scopes = list(repos_by_scope)
+    with ThreadPoolExecutor(max(1, min(HOST_WORKERS, len(scopes)))) as ex:
+        results = list(ex.map(one_host, scopes))
+    for scope, (was_picked, got) in zip(scopes, results):
+        picked = picked or was_picked
+        if got:
+            pr_s, rv_s, is_s, done[scope], line = got
+            prs += pr_s
+            reviews += rv_s
+            issues += is_s
+            say(line)
     if not picked:
         if explicit:
             warn("PR/review fetch skipped: the account you configured (WORK_*_TOKEN / gh user) could not be used")

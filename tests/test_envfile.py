@@ -80,6 +80,12 @@ class LoadConfig(unittest.TestCase):
         self.assertFalse(cfg.pr_reviews)
         self.assertEqual((cfg.ssh_key, cfg.gh_user, cfg.log_dir), ("", "", ""))
 
+    def test_clones_are_kept_by_default_and_off_means_temporary(self):
+        self.assertEqual(config.clone_cache_dir(""), os.path.join(os.path.expanduser("~"), "contribution-mirror-clones"))
+        self.assertEqual(config.clone_cache_dir("~/c"), os.path.join(os.path.expanduser("~"), "c"))
+        for off in ("off", "OFF", " none "):
+            self.assertEqual(config.clone_cache_dir(off), "")
+
     def test_missing_required_setting_is_an_error(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, ".env")

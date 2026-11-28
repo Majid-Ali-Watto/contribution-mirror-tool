@@ -45,6 +45,10 @@ CONFIG_DIR = (_LEGACY_CONFIG if IN_CHECKOUT and any(os.path.isfile(os.path.join(
                                                     for n in (".env", "repos.json"))
               else user_dir("config"))
 LOG_DIR = _LEGACY_LOGS if IN_CHECKOUT and os.path.isdir(_LEGACY_LOGS) else user_dir("logs")
+# Clones of the projects listed by URL, kept between runs so each run only fetches new commits (MIRROR_CLONE_CACHE
+# chooses another folder, `off` deletes them after each run). A visible folder in your home, not Documents: that is
+# often synced to a cloud drive (iCloud, OneDrive), and these clones hold your work repos' commit history.
+CLONE_CACHE = os.path.join(os.path.expanduser("~"), "contribution-mirror-clones")
 ENV_FILE = os.path.join(CONFIG_DIR, ".env")                     # your settings (private)
 REPOS_FILE = os.path.join(CONFIG_DIR, "repos.json")             # your projects (private)
 ENV_TEMPLATE = os.path.join(TEMPLATES, "env.example")

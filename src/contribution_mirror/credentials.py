@@ -6,7 +6,7 @@ import subprocess
 import threading
 from typing import NamedTuple
 
-from .gitutil import child_env
+from .gitutil import NEUTRAL_CWD, child_env
 from .httpapi import Api
 from .providers import WORK_TOKEN_VARS, Token, host_of, provider_for, trusted
 from .providers.base import Provider
@@ -29,10 +29,11 @@ class Pick(NamedTuple):
 
 def helper_token(host):
     """Password from the developer's git credential helper for https://host, if one is stored (usually a token).
-    A credential helper is tied to the host it is asked about, so this is safe for any host."""
+    A credential helper is tied to the host it is asked about, so this is safe for any host. Asked from a neutral
+    folder: the current folder's repo config could name a helper that runs anything."""
     try:
         r = subprocess.run(["git", "credential", "fill"], input=f"protocol=https\nhost={host}\n\n", text=True,
-                           capture_output=True, timeout=15, encoding="utf-8", errors="replace",
+                           capture_output=True, timeout=15, encoding="utf-8", errors="replace", cwd=NEUTRAL_CWD,
                            env={**child_env(), "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -84,11 +85,15 @@ class Creds:
     def __init__(self, repos_by_scope, gh_user, preferred=None):
         self.repos, self.gh_user = repos_by_scope, gh_user
         self.preferred = dict(preferred or {})
-        self.cache, self.lock = {}, threading.Lock()
+        self.cache, self.lock, self.locks = {}, threading.Lock(), {}
 
     def pick(self, scope):
-        """A Pick, or None (no usable login, or a host whose API we do not speak: commits are still mirrored)."""
+        """A Pick, or None (no usable login, or a host whose API we do not speak: commits are still mirrored).
+        Each host is looked up once; the lookup (API calls, vendor CLIs) holds only that host's lock, so looking up
+        one host never waits for another."""
         with self.lock:
+            lock = self.locks.setdefault(scope, threading.Lock())
+        with lock:
             if scope not in self.cache:
                 self.cache[scope] = self._choose(scope)
             return self.cache[scope]

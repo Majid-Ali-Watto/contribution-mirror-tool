@@ -16,7 +16,7 @@ from .mirror_repo import ensure_repo, existing_dates, write_commits
 from .report import RunResult, attribute, print_totals, summary
 from .repos import ReposFileError, group_by_scope, origin_urls, paused_by_scope, select_sources
 from .runlock import RunLocked, run_lock
-from .scan import clear_tmp, scan_all
+from .scan import clear_tmp, prune_cache, scan_all
 from .settings import LOG_DIR, REPOS_FILE, command_name
 from .state import known_hosts, load_state, preferred_accounts, save_state
 from .timeutil import in_range, parse_day
@@ -59,8 +59,9 @@ def build_parser():
     p.add_argument("--dates-out", default="",
                    help="also write the dates per day (already mirrored, and new) to this JSON file, for a calendar view")
     p.add_argument("--clone-cache", default="",
-                   help="keep the clones of URL entries in this folder and only fetch new commits on later runs "
-                        "(default: temporary clones, deleted after each run)")
+                   help="keep the clones of URL entries in this folder and only fetch new commits on later runs; "
+                        "clones of projects no longer listed are deleted (default here: temporary clones, deleted "
+                        "after each run; `sync` passes MIRROR_CLONE_CACHE, by default ~/contribution-mirror-clones)")
     p.add_argument("--log-dir", default=LOG_DIR,
                    help="folder for mirror.log (rotates at 5 MB, keeps 10 old files), api-state.json and the "
                         f"temporary clones (default: {LOG_DIR})")
@@ -99,13 +100,19 @@ def _run(a):
     # 2. commit dates from the work repos, the mirror's current content, then PRs and reviews
     tmp_root = os.path.join(a.log_dir, "tmp")
     clear_tmp(tmp_root)               # removes what a killed run left behind (safe: we hold the run lock)
-    per_repo = scan_all(repos, remotes, emails, creds, a.no_fetch, a.clone_cache or None, tmp_root)
     existing = existing_dates(mirror)
+    # PRs and reviews are asked for while the repos are fetched and read: both mostly wait on the network
+    api = None if a.no_api else _background(
+        fetch_activity, creds, repos_by_scope, st, bool(existing), a.full_api, explicit_choice(a.gh_user),
+        paused_by_scope(paused, repos_by_scope, origins))
+    per_repo = scan_all(repos, remotes, emails, creds, a.no_fetch, a.clone_cache or None, tmp_root)
+    if a.clone_cache and not a.src and not a.no_fetch:          # the whole list was read: forget removed projects
+        gone = prune_cache(a.clone_cache, remotes + paused[1])
+        if gone:
+            say(f"clone cache          : deleted {gone} clone(s) of projects no longer listed")
     done, started = {}, None
-    if not a.no_api:
-        items, done, started = fetch_activity(creds, repos_by_scope, st, bool(existing), a.full_api,
-                                              explicit_choice(a.gh_user),
-                                              paused_by_scope(paused, repos_by_scope, origins))
+    if api:
+        items, done, started = api()
         per_repo += items
 
     # 3. what is new (only dates within the chosen range)
@@ -135,6 +142,27 @@ def _run(a):
     say(f"created {sum(todo.values())} commits in {mirror}")
     summary(True, n_sources, wanted, existing, todo, by_repo, "created")
     return RunResult(sum(todo.values()), by_repo, dry_run=False)
+
+
+def _background(func, *args):
+    """Start func(*args) in a thread; returns a function that waits for it and returns its result (or raises its
+    error). A daemon thread: a cancelled run (SIGTERM, Ctrl+C) ends without waiting for a slow server."""
+    box = {}
+
+    def work():
+        try:
+            box["result"] = func(*args)
+        except BaseException as e:  # noqa: BLE001 - handed to the caller
+            box["error"] = e
+    t = threading.Thread(target=work, name="pr-review-scan", daemon=True)
+    t.start()
+
+    def wait():
+        t.join()
+        if "error" in box:
+            raise box["error"]
+        return box["result"]
+    return wait
 
 
 def limit_dates(per_repo, since, until):
@@ -168,6 +196,15 @@ def _console_safe():
             stream.reconfigure(errors="replace")
 
 
+def _no_programs_from_current_folder(environ=None, platform=None):
+    """Windows looks for a program named without a path (git, ssh, gh...) in the current folder before PATH, so a
+    git.exe in whatever folder this runs from would run instead of git. This variable turns that off, for this process
+    (subprocess, shutil.which) and for every program it starts (they inherit it). Other systems never do this."""
+    environ = os.environ if environ is None else environ
+    if (platform or sys.platform) in ("win32", "cygwin"):
+        environ["NoDefaultCurrentDirectoryInExePath"] = "1"
+
+
 def _exit_on_sigterm():
     """SIGTERM (the page's Cancel, a scheduler stopping the job) ends the process like Ctrl+C would: through every
     `finally`, so temporary clones are deleted and the log is closed. Python's default would just stop."""
@@ -179,6 +216,7 @@ def main(argv=None):
     """Dispatch: `sync`, `scheduled`, `schedule`, `accounts`, `doctor`, `setup`, `ui`, or (no command) the core run."""
     argv = list(sys.argv[1:] if argv is None else argv)
     _console_safe()
+    _no_programs_from_current_folder()
     _exit_on_sigterm()
     if argv[:1] == ["--version"]:
         print(f"contribution-mirror {__version__}")

@@ -52,6 +52,14 @@ class Windows(unittest.TestCase):
             cli._console_safe()
         self.assertEqual((out.errors, err.errors), ("replace", "replace"))
 
+    def test_programs_are_never_looked_up_in_the_current_folder_on_windows(self):
+        env = {}
+        cli._no_programs_from_current_folder(env, platform="win32")
+        self.assertEqual(env, {"NoDefaultCurrentDirectoryInExePath": "1"})
+        other = {}
+        cli._no_programs_from_current_folder(other, platform="linux")
+        self.assertEqual(other, {})
+
 
 class Everywhere(unittest.TestCase):
     def test_folders_with_spaces_and_unicode_work(self):

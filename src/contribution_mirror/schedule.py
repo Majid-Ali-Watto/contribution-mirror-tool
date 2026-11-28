@@ -44,6 +44,18 @@ def parse_time(text):
     return int(m.group(1)), int(m.group(2))
 
 
+TIMEZONE_RE = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+)*$")
+
+
+def check_timezone(text):
+    """`text` stripped, if it can name a time zone ('' = local time); else ValueError. It goes into the systemd timer
+    file as is, so nothing else (a space, a new line: another setting) may get in."""
+    text = (text or "").strip()
+    if text and not TIMEZONE_RE.match(text):
+        raise ValueError("time zone: a name such as Europe/London, or empty for local time")
+    return text
+
+
 def _argv(python, startup_delay=0):
     args = self_command(python) + ["scheduled"]
     return args + (["--startup-delay", str(startup_delay)] if startup_delay else [])
@@ -58,6 +70,7 @@ def systemd_word(arg):
 def render_systemd(python, time_of_day=DEFAULT_TIME, timezone="", login_delay_min=5, login=True, daily=True):
     """{filename: text} of the user service and timer (only the triggers that are on)."""
     hh, mm = parse_time(time_of_day)
+    timezone = check_timezone(timezone)
     exec_start = " ".join(systemd_word(a) for a in _argv(python))
     triggers = (f"OnStartupSec={login_delay_min}min\n" if login else "") + (
         f"OnCalendar=*-*-* {hh:02d}:{mm:02d}:00{' ' + timezone if timezone else ''}\nPersistent=true\n" if daily else "")

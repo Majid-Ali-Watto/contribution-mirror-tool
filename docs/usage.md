@@ -79,11 +79,11 @@ python3 -I src/mirror.py \
 | `--gh-user` | Optional override: use this `gh` account as your work account. Normally not needed, the account is chosen automatically ([authentication](authentication.md)). |
 | `--no-api` | Optional. Commits only: do not mirror PRs and reviews. |
 | `--full-api` | Optional. Re-scan the whole 365-day PR/review window instead of only the recent days ([performance](performance.md)). |
-| `--no-fetch` | Optional. Skip `git fetch` of the work repos and the temporary clones of URL entries (offline / fastest). |
+| `--no-fetch` | Optional. Skip `git fetch` of the work repos and the clones of URL entries (offline / fastest). |
 | `--log-dir` | Optional. Folder for `mirror.log`, `api-state.json`, `mirror.lock` and the temporary clones in `tmp/` (default: your log folder, see [configuration](configuration.md#where-the-files-are)). |
 | `--dates-out` | Optional. Also write the dates per day (already mirrored, and new) to this JSON file; the setup page uses it for its calendar. `sync` takes it too. |
 | `--since`, `--until` | Optional. Only mirror dates on or after / on or before this day (`YYYY-MM-DD`). `MIRROR_SINCE` / `MIRROR_UNTIL` for `sync`. |
-| `--clone-cache` | Optional. Keep the clones of URL entries in this folder and only fetch new commits on later runs (`MIRROR_CLONE_CACHE` for `sync`). |
+| `--clone-cache` | Optional. Keep the clones of URL entries in this folder and only fetch new commits on later runs; clones of projects no longer listed are deleted. Without it the core run uses temporary clones; `sync` passes `MIRROR_CLONE_CACHE` (default `~/contribution-mirror-clones`, `off` for temporary clones). |
 
 `-I` (Python's isolated mode) is used so a stray file in the current directory can never shadow the code; `src/mirror.py` adds only its own folder to the import path.
 

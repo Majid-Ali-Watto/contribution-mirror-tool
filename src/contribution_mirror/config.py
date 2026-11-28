@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from . import envfile
 from .fsutil import make_private, private_dir, write_private
 from .timeutil import parse_day
-from .settings import ENV_FILE, ENV_TEMPLATE, LOG_DIR, REPOS_FILE, REPOS_TEMPLATE, command_name
+from .settings import CLONE_CACHE, ENV_FILE, ENV_TEMPLATE, LOG_DIR, REPOS_FILE, REPOS_TEMPLATE, command_name
 
 DEFAULT_ENV_FILE = ENV_FILE
 REQUIRED = ("WORK_EMAIL", "PERSONAL_NAME", "PERSONAL_EMAIL", "EXPECTED_REMOTE")
@@ -28,7 +28,7 @@ class Config:
     gh_user: str = ""            # force one gh account as the work account
     pr_reviews: bool = True      # False: commits only
     log_dir: str = ""
-    clone_cache: str = ""        # keep clones of URL entries here between runs (opt-in; empty = temporary clones)
+    clone_cache: str = ""        # keep clones of URL entries here between runs ("" = temporary clones)
     repos_file: str = ""         # the project list: MIRROR_REPOS_FILE (set in the shell), else the default
     since: str = ""              # MIRROR_SINCE: only dates on or after this day (YYYY-MM-DD); empty = no limit
     until: str = ""              # MIRROR_UNTIL: only dates on or before this day; empty = no limit
@@ -54,6 +54,15 @@ def placeholders(values):
         if example and value and example in (value.split() if key == "WORK_EMAIL" else [value]):
             found.append(key)
     return found
+
+
+def clone_cache_dir(value):
+    """Where clones of URL entries are kept between runs: MIRROR_CLONE_CACHE, settings.CLONE_CACHE when it is empty,
+    or '' (temporary clones, deleted after each run) for `off`."""
+    value = (value or "").strip()
+    if value.lower() in ("off", "no", "none", "false"):
+        return ""
+    return os.path.abspath(os.path.expanduser(value or CLONE_CACHE))
 
 
 def warn_if_readable_by_others(path):
@@ -100,8 +109,7 @@ def load_config(path=None):
         gh_user=e("WORK_GH_USER", ""),
         pr_reviews=e("MIRROR_PR_REVIEWS", "auto").strip().lower() != "off",
         log_dir=e("MIRROR_LOG_DIR", ""),
-        clone_cache=os.path.abspath(os.path.expanduser(e("MIRROR_CLONE_CACHE"))) if e("MIRROR_CLONE_CACHE", "").strip()
-        else "",
+        clone_cache=clone_cache_dir(e("MIRROR_CLONE_CACHE", "")),
         repos_file=repos_path(),
         since=limits["MIRROR_SINCE"],
         until=limits["MIRROR_UNTIL"],

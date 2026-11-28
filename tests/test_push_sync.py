@@ -179,6 +179,18 @@ class TheFallbackTokenMustOwnTheMirror(unittest.TestCase):
         self.assertNotIn("SECRET", str(cm.exception))
         self.assertIn("https://***@github.com/evil/repo.git", str(cm.exception))
 
+    def test_the_same_owner_and_repo_on_another_host_is_refused(self):
+        cfg = Config([], "Me", "m@p.com", "git@github.com:me/mirror.git", "/m")
+        for origin, ok in (("https://github.com/me/mirror.git", True), ("git@ssh.github.com:me/mirror", True),
+                           ("git@gitlab.com:me/mirror.git", False), ("https://git.example.com/me/mirror.git", False)):
+            fake = lambda mirror, *a, env=None, origin=origin: (0, origin, "")
+            with self.subTest(origin=origin), mock.patch.object(push, "_git", fake):
+                if ok:
+                    push.ensure_remote(cfg)
+                else:
+                    with self.assertRaisesRegex(PushError, "refusing to push"):
+                        push.ensure_remote(cfg)
+
 
 class TwoComputers(SyncSetup):
     """The same personal repo synced from two computers (two mirror folders): nothing is ever doubled."""
