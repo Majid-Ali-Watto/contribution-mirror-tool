@@ -1,0 +1,9 @@
+# Example URLs with fake tokens in docs and tests (reviewed, not secrets).
+^docs/hosts\.md$
+^docs/authentication\.md$
+^tests/test_cli\.py$
+^tests/test_push_sync\.py$
+^tests/test_remotes\.py$
+^tests/test_safety\.py$
+^tests/test_scheduled\.py$
+^tests/test_ui\.py$
