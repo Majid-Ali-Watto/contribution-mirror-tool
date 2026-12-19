@@ -10,6 +10,8 @@ version you have; the setup page shows it under its title. To update a checkout:
 - **Desktop app**: installers for Windows (setup `.exe`), macOS (`.dmg`, Apple silicon and Intel) and Linux (`.deb`)
   that need no Python. Open **Contribution Mirror** from the app menu and the page opens in your browser; every command
   works on the command line too. See [the desktop app](docs/desktop-app.md).
+- **The page opens in a window of its own** (an app window of Chrome, Edge, Brave or Chromium) instead of a browser
+  tab; without one of them it still opens in your default browser.
 - **Quit** at the top of the page stops it (Ctrl+C in the terminal still works).
 
 ## 1.3.0 (2026-11-28)

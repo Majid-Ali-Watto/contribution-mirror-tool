@@ -538,5 +538,39 @@ class Parsing(unittest.TestCase):
         self.assertEqual(envfile.update_text(text, {"B": "x", "C": "y z"}), "# c\nA=1\nB=x\n# B=commented\n\nC=y z\n")
 
 
+class OpenPage(unittest.TestCase):
+    """The page opens as an app window of a Chromium-based browser when there is one, else in a browser tab."""
+
+    def test_finds_a_browser_on_linux_by_name(self):
+        which = {"chromium": "/usr/bin/chromium"}.get
+        self.assertEqual(ui.find_app_browser("linux", {}, which=which), "/usr/bin/chromium")
+        self.assertIsNone(ui.find_app_browser("linux", {}, which=lambda name: None))
+
+    def test_finds_a_browser_on_macos_and_windows_by_path(self):
+        chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        self.assertEqual(ui.find_app_browser("darwin", {}, isfile=lambda p: p == chrome), chrome)
+        edge = os.path.join("C:\\PF", "Microsoft", "Edge", "Application", "msedge.exe")
+        self.assertEqual(ui.find_app_browser("win32", {"ProgramFiles": "C:\\PF"}, isfile=lambda p: p == edge), edge)
+        self.assertIsNone(ui.find_app_browser("win32", {}, isfile=lambda p: True))
+
+    def test_opens_an_app_window_without_the_token_variables(self):
+        with mock.patch.object(ui, "find_app_browser", return_value="/usr/bin/chromium"), \
+                mock.patch.dict(os.environ, {"WORK_GITHUB_TOKEN": "secret"}), \
+                mock.patch.object(ui.subprocess, "Popen") as popen, mock.patch.object(ui.webbrowser, "open") as tab:
+            ui.open_page("http://127.0.0.1:1/#c=x")
+        args, kwargs = popen.call_args
+        self.assertEqual(args[0], ["/usr/bin/chromium", "--app=http://127.0.0.1:1/#c=x"])
+        self.assertNotIn("WORK_GITHUB_TOKEN", kwargs["env"])
+        tab.assert_not_called()
+
+    def test_falls_back_to_a_tab(self):
+        for found, failure in ((None, None), ("/usr/bin/chromium", OSError("gone"))):
+            with mock.patch.object(ui, "find_app_browser", return_value=found), \
+                    mock.patch.object(ui.subprocess, "Popen", side_effect=failure), \
+                    mock.patch.object(ui.webbrowser, "open") as tab:
+                ui.open_page("http://127.0.0.1:1/#c=x")
+            tab.assert_called_once_with("http://127.0.0.1:1/#c=x")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -33,15 +33,22 @@ from . import repos as repolist
 from . import schedule as scheduler
 from . import __version__
 from .config import DEFAULT_ENV_FILE, REQUIRED, placeholders, check_profile_name, current_profile, list_profiles, profile_paths
+from .gitutil import NEUTRAL_CWD, child_env
 from .logsetup import redact
 from .push import check_remote
 from .providers import WORK_TOKEN_VARS
 from .remotes import is_url, repo_path
 from .report import parse_result, read_logs
-from .settings import ENV_TEMPLATE, LOG_DIR, REPOS_FILE, command_name, self_command
+from .settings import ENV_TEMPLATE, FROZEN, LOG_DIR, REPOS_FILE, command_name, self_command
 from .timeutil import parse_day
 
 LOOPBACK = "127.0.0.1"
+# Chromium-based browsers, which can show the page in a window of its own (`--app`) instead of a tab.
+APP_BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge",
+                "microsoft-edge-stable", "brave-browser", "brave")
+MAC_APP_BROWSERS = ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium")
+WIN_APP_BROWSERS = ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe",
+                    "BraveSoftware/Brave-Browser/Application/brave.exe")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_static")
 STATIC_FILES = {"/": ("index.html", "text/html; charset=utf-8"),
                 "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -555,9 +562,49 @@ def make_server(app=None, port=0):
     return httpd, f"{base}#t={token}", token
 
 
+def find_app_browser(platform=None, environ=None, which=shutil.which, isfile=os.path.isfile):
+    """A Chromium-based browser that can open the page as an app window (`--app`), or None."""
+    platform = sys.platform if platform is None else platform
+    environ = os.environ if environ is None else environ
+    if platform == "win32":
+        roots = [environ.get(k) for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")]
+        found = (os.path.join(root, *sub.split("/")) for root in roots if root for sub in WIN_APP_BROWSERS)
+    elif platform == "darwin":
+        found = (f"/Applications/{name}.app/Contents/MacOS/{name}" for name in MAC_APP_BROWSERS)
+    else:
+        return next((path for path in map(which, APP_BROWSERS) if path), None)
+    return next((path for path in found if isfile(path)), None)
+
+
+def browser_env():
+    """The environment for the browser: no token variables, and in the desktop app the library path the user had
+    (the bundle's own libraries would be loaded by the browser too)."""
+    env = child_env()
+    if FROZEN and "LD_LIBRARY_PATH_ORIG" in env:
+        env["LD_LIBRARY_PATH"] = env.pop("LD_LIBRARY_PATH_ORIG")
+    elif FROZEN:
+        env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
+def open_page(url):
+    """Open the page in a window of its own when a Chromium-based browser is installed, else in the default browser."""
+    browser = find_app_browser()
+    if browser:
+        detach = ({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32"
+                  else {"start_new_session": True})
+        try:
+            subprocess.Popen([browser, f"--app={url}"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, cwd=NEUTRAL_CWD, env=browser_env(), **detach)
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
+
+
 def main(argv):
     p = argparse.ArgumentParser(prog=f"{command_name()} ui",
-                                description="Open the setup and sync page in your browser.")
+                                description="Open the setup and sync page in a window of its own (or a browser tab).")
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free port)")
     p.add_argument("--no-browser", action="store_true", help="only print the link, do not open a browser")
     a = p.parse_args(argv)
@@ -570,7 +617,7 @@ def main(argv):
     print(f"  {url}")
     print("Press Ctrl+C here, or Quit on the page, to stop.", flush=True)
     if not a.no_browser:
-        threading.Timer(0.3, lambda: webbrowser.open(httpd.launch_url)).start()
+        threading.Timer(0.3, lambda: open_page(httpd.launch_url)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

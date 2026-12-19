@@ -16,7 +16,7 @@ Download the installer for your system from the project's GitHub **Releases** pa
 | macOS, Intel | `contribution-mirror-<version>-macos-x86_64.dmg` | The same. |
 | Ubuntu 22.04+, Debian 12+ (x64) | `contribution-mirror_<version>_amd64.deb` | `sudo apt install ./contribution-mirror_<version>_amd64.deb` |
 
-Then open **Contribution Mirror** from the Start menu, Launchpad or the app menu. The page opens in your browser.
+Then open **Contribution Mirror** from the Start menu, Launchpad or the app menu. The page opens in a window of its own (Chrome, Edge, Brave or Chromium; else a browser tab).
 **Quit** at the top of the page stops it. Automatic runs keep working while it is stopped.
 
 The installers are not signed yet, so the system warns you the first time:

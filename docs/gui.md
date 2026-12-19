@@ -12,7 +12,7 @@ It is part of the tool (standard library only, nothing to install) and runs only
 
 With the [desktop app](desktop-app.md), open **Contribution Mirror** from your app menu instead.
 
-Your browser opens on the page. The terminal shows the link too; it is the key to the page, so do not share it.
+The page opens in a window of its own (an app window of Chrome, Edge, Brave or Chromium when one is installed, else a tab of your default browser). The terminal shows the link too; it is the key to the page, so do not share it.
 **Quit** at the top of the page (or **Ctrl+C** in the terminal) stops it. Options: `--port N` (default: any free port), `--no-browser` (only print the link).
 
 The **System / Light / Dark** switch at the top chooses the colours. System (the default) follows your operating
