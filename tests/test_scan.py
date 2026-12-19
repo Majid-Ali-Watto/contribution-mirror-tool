@@ -1,5 +1,6 @@
 """Reading commits from many repos: each commit counted once, and the opt-in clone cache."""
 import os
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -80,6 +81,7 @@ class CloneCache(unittest.TestCase):
         git = lambda *a: subprocess.run(["git", "-C", cached, *a], capture_output=True, text=True).stdout.strip()
         self.assertTrue(os.path.isfile(graph()))
         self.assertEqual(git("config", "fetch.writeCommitGraph"), "true")
+        os.chmod(graph(), stat.S_IWRITE)                                        # git writes it read-only; Windows won't delete that
         os.remove(graph())                                                      # as a clone kept by an older version
         git("config", "--unset", "fetch.writeCommitGraph")
         commit(self.work, "me@w.com", "2026-03-03T00:00:00Z")
