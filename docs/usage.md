@@ -14,7 +14,8 @@ pipx install .                        # from the project folder; then: contribut
 pipx install --force .                # after a git pull, to install the new code
 ```
 
-An installed copy reads the same settings file and project list, and its scheduled runs start that copy. An installed
+An installed copy reads the same settings file and project list, and its scheduled runs start that copy. Without
+Python, install the [desktop app](desktop-app.md) instead: its command takes the same commands. An installed
 copy can also be run as `python3 -I -m contribution_mirror <command>`.
 
 ## `sync`: the command you run

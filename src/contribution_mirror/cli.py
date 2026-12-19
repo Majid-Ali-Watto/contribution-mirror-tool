@@ -17,7 +17,7 @@ from .report import RunResult, attribute, print_totals, summary
 from .repos import ReposFileError, group_by_scope, origin_urls, paused_by_scope, select_sources
 from .runlock import RunLocked, run_lock
 from .scan import clear_tmp, prune_cache, scan_all
-from .settings import LOG_DIR, REPOS_FILE, command_name
+from .settings import FROZEN, LOG_DIR, REPOS_FILE, command_name
 from .state import known_hosts, load_state, preferred_accounts, save_state
 from .timeutil import in_range, parse_day
 
@@ -190,7 +190,12 @@ def write_days(path, existing, todo):
 
 
 def _console_safe():
-    """A Windows console may not be UTF-8: never crash on a character, replace it instead."""
+    """A Windows console may not be UTF-8: never crash on a character, replace it instead. The desktop build's
+    windowless program (Windows) has no console at all: its output goes nowhere instead of failing."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
@@ -215,6 +220,8 @@ def _exit_on_sigterm():
 def main(argv=None):
     """Dispatch: `sync`, `scheduled`, `schedule`, `accounts`, `doctor`, `setup`, `ui`, or (no command) the core run."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv and FROZEN:
+        argv = ["ui"]            # the desktop build, opened from the app menu or by a double-click: open the page
     _console_safe()
     _no_programs_from_current_folder()
     _exit_on_sigterm()

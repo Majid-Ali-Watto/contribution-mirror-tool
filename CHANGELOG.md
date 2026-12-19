@@ -4,6 +4,14 @@ What changed in each version. `mirror.py --version` (`contribution-mirror --vers
 version you have; the setup page shows it under its title. To update a checkout: `git pull`. An installed copy:
 `pipx install --force <wheel URL>` with the wheel of the newest release, or `pipx install --force .` from a checkout.
 
+## 1.4.0 (unreleased)
+
+### Added
+- **Desktop app**: installers for Windows (setup `.exe`), macOS (`.dmg`, Apple silicon and Intel) and Linux (`.deb`)
+  that need no Python. Open **Contribution Mirror** from the app menu and the page opens in your browser; every command
+  works on the command line too. See [the desktop app](docs/desktop-app.md).
+- **Quit** at the top of the page stops it (Ctrl+C in the terminal still works).
+
 ## 1.3.0 (2026-11-28)
 
 ### Changed

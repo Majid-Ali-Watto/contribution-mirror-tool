@@ -194,10 +194,23 @@ against `tests/_server.FakeHost` (see `tests/test_providers.py`) and add it to t
   request is recorded in `requests` (path, query, auth header).
 - Fake servers must return **fixed** timestamps (a value computed per request would look new on the second run).
 
+## Desktop app (`packaging/`)
+
+- `packaging/build.py` runs PyInstaller (`contribution-mirror.spec`, **`--onedir` only**: one-file unpacks on every
+  start, and the tool restarts itself for every run) and makes this OS's installer: `.deb` (dpkg-deb), `.dmg`
+  (hdiutil), setup `.exe` (Inno Setup, `windows/contribution-mirror.iss`, per-user). `release.yml` builds all four on a
+  `v*` tag (must equal `__version__`) into a **draft** release. PyInstaller is a build tool only, pinned with hashes in
+  `requirements-build.txt`; the tool itself stays standard library only.
+- **`settings.FROZEN`** (the built program): `self_command()` returns just `[sys.executable]` (no `-I`/`-u`/script; the
+  spec builds it unbuffered). With no arguments `cli.main` opens the page. On Windows a second, windowless
+  `contribution-mirror-w.exe` (no console, `sys.stdout` is `None`: `_console_safe` sends it to devnull) is what the
+  Start menu and the scheduled tasks start (`schedule.render_windows`).
+- An installed app has no terminal: **Quit** on the page (`POST /api/quit`) stops the server.
+
 ## Docs
 
 User docs live in `docs/` (one topic per file, indexed in `README.md`). When behaviour changes, update the matching
 page: `getting-started.md` (the new-user walkthrough: keep it in step with the page and the Makefile),
 `gui.md` (the page and its security), `configuration.md` (settings, `repos.json`, where the files live), `authentication.md`
 (tokens, accounts, ssh), `hosts.md` (per-host support), `how-it-works.md` (what is read/written/counted), `performance.md`,
-`logs.md`, `privacy.md`, `usage.md` (CLI options, installing), `scheduling.md`.
+`logs.md`, `privacy.md`, `usage.md` (CLI options, installing), `scheduling.md`, `desktop-app.md` (installers, building them).

@@ -104,6 +104,14 @@ class Security(Server):
         self.serving.join(timeout=10)                                  # a second use stops the server
         self.assertFalse(self.serving.is_alive())
 
+    def test_quit_stops_the_server_but_only_with_the_token(self):
+        self.assertEqual(self.request("POST", "/api/quit", {}, token="wrong")[0], 403)
+        self.assertEqual(self.request("POST", "/api/quit", {}, origin="https://evil.example")[0], 403)
+        self.assertTrue(self.serving.is_alive())
+        self.assertEqual(self.request("POST", "/api/quit", {})[:2], (200, {"ok": True}))
+        self.serving.join(timeout=10)
+        self.assertFalse(self.serving.is_alive())
+
     def test_malformed_requests_are_400_not_crashes(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:

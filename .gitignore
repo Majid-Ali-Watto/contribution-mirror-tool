@@ -14,3 +14,8 @@ tests/.private-patterns
 
 # profiles: each has private settings and a project list
 config/profiles/
+
+# desktop app builds (packaging/build.py)
+/build/
+/dist/
+/.venv-build/

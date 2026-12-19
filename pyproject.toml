@@ -13,8 +13,14 @@ dynamic = ["version"]
 description = "Copy the timestamps of your work activity into a personal repo, so your contribution graph shows it"
 readme = "README.md"
 license = { text = "MIT" }
+authors = [{ name = "Majid Ali", email = "majidaliqau@gmail.com" }]
 requires-python = ">=3.9"
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Majid-Ali-Watto/contribution-mirror-tool"
+Issues = "https://github.com/Majid-Ali-Watto/contribution-mirror-tool/issues"
+Author = "https://majidev.netlify.app"
 
 [project.scripts]
 contribution-mirror = "contribution_mirror.cli:main"

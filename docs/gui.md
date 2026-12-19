@@ -10,8 +10,10 @@ It is part of the tool (standard library only, nothing to install) and runs only
 | --- | --- |
 | `python3 -I src/mirror.py ui` (or `make ui`) | `py -3 -I src\mirror.py ui` |
 
-Your browser opens on the page. The terminal shows the link too; it is the key to the page, so do not share it. Press
-**Ctrl+C** in the terminal to stop. Options: `--port N` (default: any free port), `--no-browser` (only print the link).
+With the [desktop app](desktop-app.md), open **Contribution Mirror** from your app menu instead.
+
+Your browser opens on the page. The terminal shows the link too; it is the key to the page, so do not share it.
+**Quit** at the top of the page (or **Ctrl+C** in the terminal) stops it. Options: `--port N` (default: any free port), `--no-browser` (only print the link).
 
 The **System / Light / Dark** switch at the top chooses the colours. System (the default) follows your operating
 system; a choice is remembered by this browser only.

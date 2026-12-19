@@ -388,7 +388,7 @@ class App:
         return read_logs(self.log_dir(), limit)
 
 
-def make_handler(app, token, port, launch=None):
+def make_handler(app, token, port, launch=None, stop=None):
     allowed_hosts = {f"{LOOPBACK}:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://{h}" for h in allowed_hosts}
 
@@ -494,6 +494,7 @@ def make_handler(app, token, port, launch=None):
                     "/api/profile": lambda: app.set_profile(data),
                     "/api/schedule": lambda: app.set_schedule(data),
                     "/api/cancel": lambda: (app.job.cancel() if app.job else None) or {"ok": True},
+                    "/api/quit": lambda: (stop() if stop else None) or {"ok": True},
                 }
                 route = routes.get(path)
                 if route is None:
@@ -537,13 +538,17 @@ def make_server(app=None, port=0):
     httpd.daemon_threads = True
     real_port = httpd.server_address[1]
 
+    def stop():
+        """Stop serving once this request is answered (shutdown waits for serve_forever, so not from its thread)."""
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
     def reused():
         print("warning: the browser link was used a second time, so another program or person had it; the page is "
               f"stopping. Start it again with `{command_name()} ui`.", file=sys.stderr, flush=True)
-        threading.Thread(target=httpd.shutdown, daemon=True).start()
+        stop()
 
     launch = Launch(reused)
-    httpd.RequestHandlerClass = make_handler(app, token, real_port, launch)
+    httpd.RequestHandlerClass = make_handler(app, token, real_port, launch, stop)
     httpd.app = app
     base = f"http://{LOOPBACK}:{real_port}/"
     httpd.launch_url = f"{base}#c={launch.code}"
@@ -563,7 +568,7 @@ def main(argv):
         return 1
     print("Contribution mirror is open at (this link is your key; do not share it):")
     print(f"  {url}")
-    print("Press Ctrl+C here to stop.", flush=True)
+    print("Press Ctrl+C here, or Quit on the page, to stop.", flush=True)
     if not a.no_browser:
         threading.Timer(0.3, lambda: webbrowser.open(httpd.launch_url)).start()
     try:

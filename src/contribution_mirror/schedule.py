@@ -95,9 +95,13 @@ def render_launchd(python, time_of_day=DEFAULT_TIME, log_dir=LOG_DIR):
 
 
 def render_windows(python, time_of_day=DEFAULT_TIME, login_delay_min=5):
-    """schtasks argument lists: one task at logon (delayed), one daily. pythonw avoids a console window."""
+    """schtasks argument lists: one task at logon (delayed), one daily. pythonw (or the desktop build's
+    contribution-mirror-w.exe) avoids a console window."""
     hh, mm = parse_time(time_of_day)
-    exe = python[:-len("python.exe")] + "pythonw.exe" if python.lower().endswith("python.exe") else python
+    exe = python
+    for console, windowless in (("python.exe", "pythonw.exe"), ("contribution-mirror.exe", "contribution-mirror-w.exe")):
+        if python.lower().endswith(console):
+            exe = python[:-len(console)] + windowless
     run = " ".join(f'"{a}"' for a in self_command(exe) + ["scheduled"])
     return [["schtasks", "/Create", "/F", "/TN", TASKS[0], "/SC", "ONLOGON", "/DELAY", f"{login_delay_min:04d}:00", "/TR", run],
             ["schtasks", "/Create", "/F", "/TN", TASKS[1], "/SC", "DAILY", "/ST", f"{hh:02d}:{mm:02d}", "/TR", run]]

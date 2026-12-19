@@ -69,6 +69,27 @@ class EndToEnd(unittest.TestCase):
         with open(os.path.join(_path.ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
             self.assertIn(f"## {__version__} ", f.read())              # every version is in the changelog
 
+    def test_the_desktop_build_opens_the_page_when_started_without_arguments(self):
+        from contribution_mirror import ui
+        with mock.patch.object(ui, "main", return_value=0) as page:
+            with mock.patch.object(cli, "FROZEN", True):
+                self.assertEqual(cli.main([]), 0)
+            page.assert_called_once_with([])
+            with mock.patch.object(cli, "FROZEN", True):
+                cli.main(["ui", "--no-browser"])                     # arguments are kept as they are
+            page.assert_called_with(["--no-browser"])
+
+    def test_a_program_without_a_console_writes_its_output_nowhere(self):
+        import sys
+        with mock.patch.object(sys, "stdout", None), mock.patch.object(sys, "stderr", None):
+            cli._console_safe()
+            try:
+                print("lost", flush=True)
+                print("lost", file=sys.stderr, flush=True)
+            finally:
+                sys.stdout.close()
+                sys.stderr.close()
+
     def test_dry_run_writes_nothing(self):
         out = self.run_cli()
         self.assertIn("to create            : 4", out)        # 2 + (1 + merge) from b

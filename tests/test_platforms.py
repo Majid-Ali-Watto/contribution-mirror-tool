@@ -118,6 +118,9 @@ class WhereThingsLive(unittest.TestCase):
             self.assertEqual(settings.self_command("py", ["-u"]), ["py", "-I", "-u", settings.ENTRY])
         with unittest.mock.patch.object(settings, "IN_CHECKOUT", False):
             self.assertEqual(settings.self_command("py"), ["py", "-I", "-m", "contribution_mirror"])
+        # The desktop build is its own program: no interpreter options, no script.
+        self.assertEqual(settings.self_command("/opt/cm/contribution-mirror", ["-u"], frozen=True),
+                         ["/opt/cm/contribution-mirror"])
 
 
 class Launchd(unittest.TestCase):
@@ -154,6 +157,12 @@ class WindowsTaskScheduler(unittest.TestCase):
         run = schedule.render_windows(r"C:\Program Files\Python312\python.exe")[0][-1]
         self.assertTrue(run.startswith('"C:\\Program Files\\Python312\\pythonw.exe" "-I" '))
         self.assertTrue(run.rstrip().endswith('"scheduled"'))
+
+    def test_the_desktop_build_runs_its_windowless_program(self):
+        exe = r"C:\Users\u\AppData\Local\Programs\Contribution Mirror\contribution-mirror.exe"
+        with unittest.mock.patch.object(schedule, "self_command", lambda p: [p]):
+            run = schedule.render_windows(exe)[0][-1]
+        self.assertEqual(run, '"' + exe[:-len(".exe")] + '-w.exe" "scheduled"')
 
     def test_uninstall_and_status_commands(self):
         _, cmds, _ = schedule.plan("uninstall", "windows", PY["windows"])

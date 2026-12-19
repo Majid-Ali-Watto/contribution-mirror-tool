@@ -137,9 +137,11 @@ contribution-mirror-tool/
 │       ├── logsetup.py, fsutil.py   logging; private files and folders (0600 / 0700); redaction
 │       ├── timeutil.py         timestamps from every vendor
 ├── tests/                      offline tests, stdlib only (python -m unittest discover -s tests)
-├── docs/                       getting started, gui, usage, configuration, authentication, hosts, platforms, scheduling, how it works, performance, logs, privacy, terms
+├── packaging/                  the desktop app build: PyInstaller spec, build.py, installers (see docs/desktop-app.md)
+├── docs/                       getting started, desktop app, gui, usage, configuration, authentication, hosts, platforms, scheduling, how it works, performance, logs, privacy, terms
 │   └── assets/                 overview.svg (the diagram above), ui-*-light/dark.png (setup page screenshots)
 ├── .github/workflows/tests.yml runs the tests on Ubuntu, macOS and Windows
+├── .github/workflows/release.yml builds the desktop installers; a v* tag makes a draft release
 ├── .github/rulesets/           the default-branch ruleset, importable (see docs/branch-protection.md)
 ├── LICENSE                     MIT
 └── logs/                       optional, see above (default: your per-user log folder)
@@ -150,6 +152,7 @@ contribution-mirror-tool/
 | Topic | Read |
 | --- | --- |
 | **First setup, step by step (start here)** | [docs/getting-started.md](docs/getting-started.md) |
+| The desktop app: installers for Windows, macOS and Linux, no Python needed | [docs/desktop-app.md](docs/desktop-app.md) |
 | The setup and sync page in your browser, and how it is secured | [docs/gui.md](docs/gui.md) |
 | Commands, `sync`, core options, scanning folders | [docs/usage.md](docs/usage.md) |
 | Your settings (`.env`), your project list (`repos.json`), where the files are, every setting | [docs/configuration.md](docs/configuration.md) |

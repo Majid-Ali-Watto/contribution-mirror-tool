@@ -544,6 +544,17 @@ $("#run-cancel").addEventListener("click", async () => {
   try { await api("/api/cancel", {}); } catch (e) { banner($("#fatal"), e.message); }
 });
 
+// The page's server has no window of its own when started from the app menu: this is how it is stopped.
+$("#quit").addEventListener("click", async () => {
+  if ($("#tab-sync").classList.contains("busy") && !confirm("A run is in progress. Quit and stop it?")) return;
+  try {
+    await api("/api/quit", {});
+  } catch (e) { banner($("#fatal"), e.message); return; }
+  for (const b of document.querySelectorAll("button, input, select, textarea")) b.disabled = true;
+  setStatus("warn", "Stopped");
+  banner($("#fatal"), "The tool's page has stopped. You can close this tab; open the app again to come back.");
+});
+
 // ------------------------------------------------------------------------------------------------ calendar
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 

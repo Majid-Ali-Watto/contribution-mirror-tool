@@ -76,7 +76,7 @@ class Files(unittest.TestCase):
                 private = [re.compile(line.strip(), re.I) for line in f if line.strip() and not line.startswith("#")]
         offenders = []
         skip = {os.path.join("config", ".env"), os.path.join("config", "repos.json"), os.path.join("tests", ".private-patterns")}
-        for base in ("src", "tests", "docs", "config", "scripts", ".github"):
+        for base in ("src", "tests", "docs", "config", "scripts", "packaging", ".github"):
             for dirpath, _, names in os.walk(os.path.join(ROOT, base)):
                 for n in names:
                     rel = os.path.relpath(os.path.join(dirpath, n), ROOT)

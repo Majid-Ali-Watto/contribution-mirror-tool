@@ -5,14 +5,17 @@
 #   make preview     what a sync would add (changes nothing)
 #   make sync        mirror new activity and push
 #   make test        run all tests (offline)
+#   make app         build the desktop app and this system's installer (Linux: a .deb in dist/installers/)
 
 PYTHON ?= $(shell command -v python3 2>/dev/null || command -v python 2>/dev/null)
 MIRROR := $(PYTHON) -I src/mirror.py
 TIME ?= 18:00
+BUILD_VENV := .venv-build
+DEB = $(or $(wildcard dist/installers/contribution-mirror_*.deb),$(error no .deb in dist/installers/: run make app first))
 
 .DEFAULT_GOAL := help
 .PHONY: help setup ui preview sync accounts doctor schedule schedule-login schedule-daily schedule-off schedule-status \
-        test check clean
+        test check clean app app-tools app-clean deb-install deb-remove deb-info
 
 help: ## show the targets
 	@echo "Contribution mirror: common commands (variables: PYTHON=$(PYTHON) TIME=$(TIME))"
@@ -60,3 +63,23 @@ check: test ## the tests, plus a byte-compile of every source file
 
 clean: ## remove Python caches (never touches your settings or logs)
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
+
+app-tools: $(BUILD_VENV)/bin/pyinstaller ## install the build tools (PyInstaller, pinned with hashes) in .venv-build/
+
+$(BUILD_VENV)/bin/pyinstaller: packaging/requirements-build.txt
+	$(PYTHON) -m venv $(BUILD_VENV) && $(BUILD_VENV)/bin/pip install -q --require-hashes -r packaging/requirements-build.txt
+
+app: app-tools ## build the desktop app and this system's installer into dist/installers/ (.deb on Linux, .dmg on macOS)
+	$(BUILD_VENV)/bin/python packaging/build.py
+
+deb-info: ## show the built .deb's details and files
+	dpkg-deb --info $(DEB) && dpkg-deb --contents $(DEB)
+
+deb-install: ## install (or update to) the built .deb, asks for your password; then open Contribution Mirror from the app menu
+	sudo apt install $(abspath $(DEB))
+
+deb-remove: ## uninstall the .deb (settings and logs are kept; turn automatic runs off first: make schedule-off)
+	sudo apt remove contribution-mirror
+
+app-clean: ## remove the app build output and the build tools (build/, dist/, .venv-build/)
+	rm -rf build dist $(BUILD_VENV)

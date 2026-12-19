@@ -21,6 +21,8 @@ TEMPLATES = os.path.join(PACKAGE_DIR, "templates")
 PROJECT_ROOT = os.path.dirname(os.path.dirname(PACKAGE_DIR))
 ENTRY = os.path.join(PROJECT_ROOT, "src", "mirror.py")
 IN_CHECKOUT = os.path.isfile(ENTRY)
+# The desktop build (PyInstaller, see packaging/): one program that is both the interpreter and this package.
+FROZEN = bool(getattr(sys, "frozen", False))
 SIBLINGS = os.path.dirname(PROJECT_ROOT) if IN_CHECKOUT else None   # `sync <name>` looks for <name> here first
 
 
@@ -61,10 +63,13 @@ def command_name():
     return "mirror.py" if IN_CHECKOUT else "contribution-mirror"
 
 
-def self_command(python=None, extra_flags=()):
+def self_command(python=None, extra_flags=(), frozen=None):
     """How to start this tool again (the scheduler, the page's runs): the checkout's src/mirror.py, or the installed
     package. Always in isolated mode (-I), so nothing in the current folder can shadow a module. `extra_flags` are
-    interpreter options such as -u."""
+    interpreter options such as -u. The desktop build is its own program and takes no interpreter options (it is
+    built isolated and unbuffered)."""
+    if FROZEN if frozen is None else frozen:
+        return [python or sys.executable]
     flags = [python or sys.executable, "-I", *extra_flags]
     return flags + ([ENTRY] if IN_CHECKOUT else ["-m", "contribution_mirror"])
 

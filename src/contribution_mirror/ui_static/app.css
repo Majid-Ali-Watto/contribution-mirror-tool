@@ -109,6 +109,7 @@ h1 { font-size: 20px; margin: 0; }
   color: var(--muted); background: transparent; }
 .theme button + button { border-left: 1px solid var(--line); }
 .theme button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+button.quit { padding: 4px 10px; font-size: 12px; }
 .pill { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; white-space: nowrap;
   background: var(--code); color: var(--muted); }
 .pill.ok { background: var(--accent-soft); color: var(--accent); }
