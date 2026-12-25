@@ -108,6 +108,25 @@ class WhatCountsAsACommit(unittest.TestCase):
         self.assertEqual(gitutil.canonical_date("2026-01-01T10:00:00+05:30"), "2026-01-01T10:00:00+05:30")
 
 
+class Errors(unittest.TestCase):
+    def test_the_cause_is_kept_and_gits_advice_is_not(self):
+        ssh = ("ssh: connect to host h port 22: Connection refused\nfatal: Could not read from remote repository.\n\n"
+               "Please make sure you have the correct access rights\nand the repository exists.\n")
+        self.assertEqual(gitutil.error_text(ssh), "ssh: connect to host h port 22: Connection refused | "
+                                                  "fatal: Could not read from remote repository.")
+        self.assertEqual(gitutil.error_text("error: failed to push some refs\nhint: fetch first\n"),
+                         "error: failed to push some refs")
+        self.assertEqual(gitutil.error_text("", "exit 3"), "exit 3")
+
+    def test_a_stopped_run_starts_no_more_git(self):
+        self.addCleanup(gitutil.STOP.clear)
+        gitutil.STOP.set()
+        with mock.patch.object(gitutil.subprocess, "run") as run:
+            self.assertEqual(gitutil.run_git(["fetch"], {}, 5), gitutil.STOPPED)
+        run.assert_not_called()
+        self.assertTrue(gitutil.final(gitutil.STOPPED))             # so no second try with a token either
+
+
 class ChildEnvironment(unittest.TestCase):
     def test_this_tools_tokens_are_not_passed_to_other_programs(self):
         env = gitutil.child_env({"WORK_TOKEN": "a", "WORK_GITHUB_TOKEN": "b", "WORK_AZURE_DEVOPS_TOKEN": "c",

@@ -15,10 +15,14 @@ import sys
 
 from .settings import LOG_DIR, command_name, self_command
 
-NAME = "contribution-mirror"
-LABEL = "dev.contribution-mirror"
+NAME = "git-contribution-mirror"
+LABEL = "dev.git-contribution-mirror"
 DEFAULT_TIME = "18:00"
 TASKS = (f"{NAME}-login", f"{NAME}-daily")
+# The names before 1.4.0. Runs set up under them are still read, and removed once the new ones are in place (never both).
+OLD_NAME = "contribution-mirror"
+OLD_LABEL = "dev.contribution-mirror"
+OLD_TASKS = (f"{OLD_NAME}-login", f"{OLD_NAME}-daily")
 
 
 class Cmd(list):
@@ -96,10 +100,10 @@ def render_launchd(python, time_of_day=DEFAULT_TIME, log_dir=LOG_DIR):
 
 def render_windows(python, time_of_day=DEFAULT_TIME, login_delay_min=5):
     """schtasks argument lists: one task at logon (delayed), one daily. pythonw (or the desktop build's
-    contribution-mirror-w.exe) avoids a console window."""
+    git-contribution-mirror-w.exe) avoids a console window."""
     hh, mm = parse_time(time_of_day)
     exe = python
-    for console, windowless in (("python.exe", "pythonw.exe"), ("contribution-mirror.exe", "contribution-mirror-w.exe")):
+    for console, windowless in (("python.exe", "pythonw.exe"), ("git-contribution-mirror.exe", "git-contribution-mirror-w.exe")):
         if python.lower().endswith(console):
             exe = python[:-len(console)] + windowless
     run = " ".join(f'"{a}"' for a in self_command(exe) + ["scheduled"])
@@ -111,9 +115,13 @@ def _systemd_dir(home):
     return posixpath.join(os.environ.get("XDG_CONFIG_HOME") or posixpath.join(home, ".config"), "systemd", "user")
 
 
-def _launchd_paths(home):
+def _systemd_paths(home, name=NAME):
+    return [posixpath.join(_systemd_dir(home), f"{name}.{kind}") for kind in ("service", "timer")]
+
+
+def _launchd_paths(home, label=LABEL):
     d = posixpath.join(home, "Library", "LaunchAgents")
-    return {"login": posixpath.join(d, f"{LABEL}.login.plist"), "daily": posixpath.join(d, f"{LABEL}.daily.plist")}
+    return {"login": posixpath.join(d, f"{label}.login.plist"), "daily": posixpath.join(d, f"{label}.daily.plist")}
 
 
 def _as_bytes(content):
@@ -138,17 +146,20 @@ def plan(action, platform=None, python=None, time_of_day=DEFAULT_TIME, timezone=
         timer = posixpath.join(d, f"{NAME}.timer")
         files = {posixpath.join(d, n): t for n, t in
                  render_systemd(python, time_of_day, timezone, login=login, daily=daily).items()}
+        old = [p for p in _systemd_paths(home, OLD_NAME) if p in existing]
+        retire = [Cmd(["systemctl", "--user", "disable", "--now", f"{OLD_NAME}.timer"], may_fail=True)] if old else []
         if action == "install":
             cmds = [Cmd(["systemctl", "--user", "daemon-reload"]),
                     Cmd(["systemctl", "--user", "enable", "--now", f"{NAME}.timer"])]
             if timer in existing and changed(timer, files[timer]):
                 # a running timer keeps its old schedule until restarted
                 cmds.append(Cmd(["systemctl", "--user", "restart", f"{NAME}.timer"]))
-            return list(files.items()), cmds, []
+            return list(files.items()), cmds + retire, old
         if action == "uninstall":
-            return [], [Cmd(["systemctl", "--user", "disable", "--now", f"{NAME}.timer"], may_fail=True),
-                        Cmd(["systemctl", "--user", "daemon-reload"], may_fail=True)], list(files)
-        return [], [Cmd(["systemctl", "--user", "list-timers", f"{NAME}.timer", "--no-pager"], may_fail=True)], []
+            return [], [Cmd(["systemctl", "--user", "disable", "--now", f"{NAME}.timer"], may_fail=True), *retire,
+                        Cmd(["systemctl", "--user", "daemon-reload"], may_fail=True)], list(files) + old
+        return [], [Cmd(["systemctl", "--user", "list-timers", f"{NAME}.timer", f"{OLD_NAME}.timer", "--no-pager"],
+                        may_fail=True)], []
     if plat == "macos":
         uid = os.getuid() if hasattr(os, "getuid") else 501
         paths = _launchd_paths(home)
@@ -170,15 +181,20 @@ def plan(action, platform=None, python=None, time_of_day=DEFAULT_TIME, timezone=
             elif path in existing or action == "uninstall":
                 cmds.append(Cmd(["launchctl", "bootout", f"gui/{uid}/{label}"], may_fail=True))
                 dels.append(path)
+        for kind, path in _launchd_paths(home, OLD_LABEL).items():
+            if path in existing:
+                cmds.append(Cmd(["launchctl", "bootout", f"gui/{uid}/{OLD_LABEL}.{kind}"], may_fail=True))
+                dels.append(path)
         return files, cmds, dels
     if plat == "windows":
         create = render_windows(python, time_of_day)
+        retire = [Cmd(["schtasks", "/Delete", "/F", "/TN", n], may_fail=True) for n in OLD_TASKS]
         if action == "install":
             cmds = [Cmd(c) if on else Cmd(["schtasks", "/Delete", "/F", "/TN", name], may_fail=True)
                     for c, on, name in zip(create, (login, daily), TASKS)]
-            return [], cmds, []
+            return [], cmds + retire, []
         if action == "uninstall":
-            return [], [Cmd(["schtasks", "/Delete", "/F", "/TN", n], may_fail=True) for n in TASKS], []
+            return [], [Cmd(["schtasks", "/Delete", "/F", "/TN", n], may_fail=True) for n in TASKS] + retire, []
         return [], [Cmd(["schtasks", "/Query", "/TN", n], may_fail=True) for n in TASKS], []
     raise SystemExit(f"automatic runs are not supported on '{plat}'; run `{command_name()} sync` from your own "
                      "scheduler")
@@ -196,10 +212,9 @@ def existing_files(platform=None, home=None):
     """{path: bytes} of this tool's scheduler files that exist now (Linux, macOS; Windows keeps tasks, not files)."""
     plat, home = platform_name(platform), home or os.path.expanduser("~")
     if plat == "linux":
-        d = _systemd_dir(home)
-        paths = [posixpath.join(d, f"{NAME}.service"), posixpath.join(d, f"{NAME}.timer")]
+        paths = _systemd_paths(home) + _systemd_paths(home, OLD_NAME)
     elif plat == "macos":
-        paths = list(_launchd_paths(home).values())
+        paths = [*_launchd_paths(home).values(), *_launchd_paths(home, OLD_LABEL).values()]
     else:
         return {}
     return {p: data for p in paths for data in [_read(p)] if data is not None}
@@ -219,15 +234,16 @@ def current(platform=None, home=None, run=subprocess.run):
     out = {"supported": plat in ("linux", "macos", "windows"), "platform": plat, "login": False, "daily": False,
            "time": None, "timezone": ""}
     if plat == "linux":
-        text = (_read(posixpath.join(_systemd_dir(home), f"{NAME}.timer")) or b"").decode("utf-8", "replace")
+        timer, old_timer = (_systemd_paths(home, name)[1] for name in (NAME, OLD_NAME))
+        text = (_read(timer) or _read(old_timer) or b"").decode("utf-8", "replace")
         out["login"] = bool(re.search(r"^OnStartupSec=", text, re.M))
         m = re.search(r"^OnCalendar=\S+ (\d{2}):(\d{2}):\d{2}(?: (\S+))?\s*$", text, re.M)
         if m:
             out.update(daily=True, time=f"{m.group(1)}:{m.group(2)}", timezone=m.group(3) or "")
     elif plat == "macos":
-        paths = _launchd_paths(home)
-        out["login"] = _read(paths["login"]) is not None
-        data = _read(paths["daily"])
+        paths, old = _launchd_paths(home), _launchd_paths(home, OLD_LABEL)
+        out["login"] = bool(_read(paths["login"]) or _read(old["login"]))
+        data = _read(paths["daily"]) or _read(old["daily"])
         if data is not None:
             try:
                 sci = plistlib.loads(data).get("StartCalendarInterval") or {}
@@ -235,12 +251,13 @@ def current(platform=None, home=None, run=subprocess.run):
             except (ValueError, TypeError, plistlib.InvalidFileException):
                 out["daily"] = True
     elif plat == "windows":
-        code, _ = _run(["schtasks", "/Query", "/TN", TASKS[0]], run)
-        out["login"] = code == 0
-        code, xml = _run(["schtasks", "/Query", "/TN", TASKS[1], "/XML"], run)
-        if code == 0:
-            m = re.search(r"<StartBoundary>[^<]*T(\d{2}):(\d{2})", xml)
-            out.update(daily=True, time=f"{m.group(1)}:{m.group(2)}" if m else None)
+        out["login"] = any(_run(["schtasks", "/Query", "/TN", t], run)[0] == 0 for t in (TASKS[0], OLD_TASKS[0]))
+        for task in (TASKS[1], OLD_TASKS[1]):
+            code, xml = _run(["schtasks", "/Query", "/TN", task, "/XML"], run)
+            if code == 0:
+                m = re.search(r"<StartBoundary>[^<]*T(\d{2}):(\d{2})", xml)
+                out.update(daily=True, time=f"{m.group(1)}:{m.group(2)}" if m else None)
+                break
     return out
 
 
@@ -251,15 +268,15 @@ def execute(files, commands, deletes, run=subprocess.run, say=print):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(_as_bytes(content))
-    for path in deletes:
-        if os.path.exists(path):
-            say(f"deleting {path}")
-            os.remove(path)
     for cmd in commands:
         say("running: " + " ".join(cmd))
         code, output = _run(list(cmd), run)
         if code != 0 and not getattr(cmd, "may_fail", False):
             raise ScheduleError(f"`{' '.join(cmd[:4])}` failed: {output.strip()[-300:] or f'exit {code}'}")
+    for path in deletes:            # last: a timer or agent is stopped while its file is still there
+        if os.path.exists(path):
+            say(f"deleting {path}")
+            os.remove(path)
 
 
 def apply(login, daily, time_of_day=DEFAULT_TIME, timezone="", platform=None, python=None, home=None,
@@ -269,12 +286,7 @@ def apply(login, daily, time_of_day=DEFAULT_TIME, timezone="", platform=None, py
     existing = existing_files(platform, home)
     action = "install" if (login or daily) else "uninstall"
     files, cmds, dels = plan(action, platform, python, time_of_day, timezone, home, login, daily, existing)
-    if action == "uninstall":       # the commands (stop the timer / unload agents) first, then remove the files
-        execute([], cmds, [], run, say)
-        execute([], [], dels, run, say)
-    else:
-        execute(files, [], dels, run, say)
-        execute([], cmds, [], run, say)
+    execute(files, cmds, dels, run, say)
     return current(platform, home, run)
 
 

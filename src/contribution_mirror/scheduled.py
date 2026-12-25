@@ -51,16 +51,17 @@ def failure(reason, detail="", log_dir=LOG_DIR):
         pass
     finally:
         close_log()
-    notify("Contribution mirror sync failed", f"{reason}\n{detail}\nLog: {os.path.join(log_dir, 'mirror.log')}".strip(),
+    notify("Git Contribution Mirror sync failed", f"{reason}\n{detail}\nLog: {os.path.join(log_dir, 'mirror.log')}".strip(),
            urgent=True)
 
 
 def success_message(result):
     """'N new commit(s) mirrored and pushed' plus the sources that got any, or 'Up to date'."""
+    older = [f"{result.left_out} older date(s) left out (see the log)"] if result.left_out else []
     if result.created <= 0:
-        return "Up to date, no new commits."
+        return "\n".join(["Up to date, no new commits.", *older])
     lines = [f"{name}: {n}" for name, n in result.by_source if n]
-    return "\n".join([f"{result.created} new commit(s) mirrored and pushed", *lines])
+    return "\n".join([f"{result.created} new commit(s) mirrored and pushed", *lines, *older])
 
 
 def run_profile(name, network_checked):
@@ -87,7 +88,7 @@ def run_profile(name, network_checked):
     except Exception as e:  # noqa: BLE001 - every failure must be reported, never swallowed
         failure(f"sync failed{which} (commits may not be pushed)", str(e), log_dir)
         return 1, True
-    notify(f"Contribution mirror sync OK{which}", success_message(result))
+    notify(f"Git Contribution Mirror sync OK{which}", success_message(result))
     return 0, True
 
 

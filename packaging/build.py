@@ -4,9 +4,9 @@
     python packaging/build.py
 
 The installer is written to dist/installers/:
-    Linux    contribution-mirror_<version>_<arch>.deb      (needs dpkg-deb)
-    macOS    contribution-mirror-<version>-macos-<arch>.dmg (needs hdiutil, part of macOS)
-    Windows  contribution-mirror-<version>-windows-<arch>-setup.exe (needs Inno Setup 6: iscc)
+    Linux    git-contribution-mirror_<version>_<arch>.deb      (needs dpkg-deb)
+    macOS    git-contribution-mirror-<version>-macos-<arch>.dmg (needs hdiutil, part of macOS)
+    Windows  git-contribution-mirror-<version>-windows-<arch>-setup.exe (needs Inno Setup 6: iscc)
 
 Each operating system builds its own: PyInstaller cannot build for another one (.github/workflows/release.yml builds
 all of them). Only build/ and dist/ of the project folder are written to. The app itself stays standard library only:
@@ -23,8 +23,9 @@ PACKAGING = os.path.join(ROOT, "packaging")
 BUILD = os.path.join(ROOT, "build")
 DIST = os.path.join(ROOT, "dist")
 OUT = os.path.join(DIST, "installers")
-APP_NAME = "Contribution Mirror"
-NAME = "contribution-mirror"
+APP_NAME = "Git Contribution Mirror"
+NAME = "git-contribution-mirror"
+OLD_NAME = "contribution-mirror"        # the .deb package's name before: installing the new one replaces it
 DESCRIPTION = "Copy the timestamps of your work activity into a personal repo, so your contribution graph shows it"
 
 
@@ -82,7 +83,7 @@ exit 0
 
 
 def deb(ver):
-    """A .deb: the program in /opt/contribution-mirror, the command in /usr/bin, an entry in the app menu."""
+    """A .deb: the program in /opt/git-contribution-mirror, the command in /usr/bin, an entry in the app menu."""
     deb_arch = {"x86_64": "amd64"}.get(arch(), arch())
     root = os.path.join(BUILD, "deb")
     shutil.rmtree(root, ignore_errors=True)
@@ -113,6 +114,7 @@ def deb(ver):
         f.write(f"Package: {NAME}\nVersion: {ver}\nArchitecture: {deb_arch}\n"
                 f"Maintainer: Majid Ali <Majid-Ali-Watto@users.noreply.github.com>\n"
                 f"Installed-Size: {size_kb}\nDepends: git\nSection: devel\nPriority: optional\n"
+                f"Conflicts: {OLD_NAME}\nReplaces: {OLD_NAME}\n"
                 f"Description: {DESCRIPTION}\n Desktop app: open {APP_NAME} from the app menu, or run `{NAME}`.\n")
     with open(os.path.join(root, "DEBIAN", "prerm"), "w", encoding="utf-8") as f:
         f.write(PRERM.replace("@NAME@", NAME))

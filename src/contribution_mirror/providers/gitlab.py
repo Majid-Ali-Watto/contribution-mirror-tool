@@ -1,8 +1,10 @@
 """GitLab (gitlab.com and self-managed). Merge requests you opened and merge requests you approved."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from urllib.parse import quote
 
 from ..logsetup import warn
+from ..settings import API_WORKERS
 from .base import Provider, Token, run_cli
 
 
@@ -41,20 +43,20 @@ class GitLab(Provider):
     def project_ids(self, api, repos):
         """Ids of the listed projects, or None if any of them cannot be looked up (then nothing is filtered: an event
         is never dropped because of a lookup that failed)."""
-        ids = set()
-        for repo in repos:
-            try:
-                ids.add(api.get(f"/projects/{quote(repo, safe='')}")["id"])
-            except Exception:  # noqa: BLE001 - see docstring
-                warn(f"GitLab: could not look up a listed project, so merge requests are not limited to the listed "
-                     f"projects this run")
-                return None
-        return ids
+        try:
+            with ThreadPoolExecutor(API_WORKERS) as ex:
+                return set(ex.map(lambda repo: api.get(f"/projects/{quote(repo, safe='')}")["id"], repos))
+        except Exception:  # noqa: BLE001 - see docstring
+            warn("GitLab: could not look up a listed project, so merge requests are not limited to the listed "
+                 "projects this run")
+            return None
 
     def _events(self, api, repos, since, wanted):
         """{(action, target type): [timestamps]} of your events since a date, in the listed projects."""
-        uid = api.get("/user")["id"]
-        ids = self.project_ids(api, repos) if repos else None   # GitLab events name the project, not its group
+        if "me" not in api.cache:                               # asked once: fetch and fetch_issues both need it
+            # GitLab events name the project, not its group
+            api.cache["me"] = api.get("/user")["id"], self.project_ids(api, repos) if repos else None
+        uid, ids = api.cache["me"]
         after = (since - timedelta(days=1)).isoformat()     # the events API's `after` is exclusive
         return {(action, target): [e["created_at"] for e in api.pages(f"/users/{uid}/events", action=action,
                                                                       target_type=target, after=after)

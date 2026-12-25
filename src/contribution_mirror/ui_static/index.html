@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Contribution Mirror</title>
+  <title>Git Contribution Mirror</title>
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/app.css">
@@ -16,14 +16,14 @@
     <div class="brand">
       <span class="logo" aria-hidden="true"></span>
       <div>
-        <h1>Contribution Mirror</h1>
-        <p class="sub">Work activity dates into your personal graph. Nothing else leaves your machine.
+        <h1>Git Contribution Mirror</h1>
+        <p class="sub"><span id="tagline" class="tagline">Work activity dates into your personal graph. Nothing else leaves your machine.</span>
           <span id="version" class="ver"></span></p>
       </div>
     </div>
     <div class="top-right">
       <label class="profile" title="A profile is one setup: its own settings and projects, e.g. one per employer. The tabs show the chosen profile; automatic runs sync every profile">
-        <span>Profile</span>
+        <span class="profile-label">Profile</span>
         <select id="profile"></select>
       </label>
       <div class="theme" role="group" aria-label="Colour theme">
@@ -47,7 +47,7 @@
   </div>
 
   <main>
-    <div id="fatal" class="banner error" hidden></div>
+    <div id="fatal" class="banner error" role="alert" hidden></div>
 
     <!-- ============================================================ SETUP -->
     <section id="view-setup" role="tabpanel" aria-labelledby="tab-setup">
@@ -83,12 +83,28 @@
                 <button type="button" id="check-remote" class="secondary" title="Test whether git can reach the mirror repo with your normal setup (reads only, changes nothing)">Check</button>
               </span>
               <span class="help">An empty <strong>private</strong> repo in your personal account. Sync never pushes anywhere else.</span>
-              <span id="remote-result" class="result" hidden></span>
+              <span id="remote-result" class="result" role="status" hidden></span>
             </label>
           </div>
           <details class="more">
-            <summary title="Mirror folder, pull requests and reviews, clone cache">More options</summary>
+            <summary title="What else to copy, mirror folder, pull requests and reviews, clone cache, date limits">More options</summary>
             <div class="grid">
+              <div class="field wide" id="copy" role="group" aria-labelledby="copy-label">
+                <span class="label" id="copy-label">Copy from each commit</span>
+                <span class="copy-row">
+                  <label class="pick" title="The date is always copied: it is what fills your graph"><input type="checkbox" checked disabled> Date and time</label>
+                  <label class="pick" title="Also copy the commit message into the mirror commit">Message
+                    <select id="copy-message">
+                      <option value="">Do not copy</option>
+                      <option value="subject">First line only</option>
+                      <option value="message">Whole message</option>
+                    </select></label>
+                  <label class="pick" title="Also write the original commit's hash in the mirror commit"><input type="checkbox" data-copy="hash"> Hash</label>
+                  <label class="pick" title="Also write the project's name in the mirror commit"><input type="checkbox" data-copy="repo"> Project name</label>
+                </span>
+                <span class="help">For commits added from now on; those already in the mirror stay as they are. Pull requests, reviews and issues are always dates only. Code is never copied.</span>
+                <span id="copy-warn" class="banner warn" role="status" hidden>This sends information about your work to your mirror repo. Check that your employer allows it, and keep the repo private.</span>
+              </div>
               <label class="field">
                 <span class="label">Mirror folder</span>
                 <input name="MIRROR_DIR" autocomplete="off" title="Folder on this computer that holds the mirror repo. Created if missing" placeholder="~/work-contributions">
@@ -107,11 +123,12 @@
                 <input name="MIRROR_CLONE_CACHE" autocomplete="off" title="Where the clones of URL projects are kept between runs, so later runs only fetch new commits. Empty: ~/contribution-mirror-clones. off: temporary clones, deleted after each run" placeholder="empty: ~/contribution-mirror-clones">
                 <span class="help">Clones of URL entries are kept between runs (faster). <code>off</code>: delete after each run. Keep it private, not in a cloud-synced folder.</span>
               </label>
-              <label class="field">
-                <span class="label">Only dates from</span>
-                <input name="MIRROR_SINCE" type="date" title="Leave out activity before this day, e.g. before you joined. Empty: no limit">
-                <span class="help">Optional, e.g. the day you joined.</span>
-              </label>
+              <div class="field">
+                <label class="label" for="since">Only dates from</label>
+                <input id="since" name="MIRROR_SINCE" type="date" title="Leave out activity before this day, e.g. before you joined. Empty: no limit">
+                <label class="pick" title="Fill in the day of the last successful sync, after every sync. Untick to choose a day yourself, or to have no limit"><input type="checkbox" id="since-auto"> From the last successful sync</label>
+                <span class="help" id="since-help"></span>
+              </div>
               <label class="field">
                 <span class="label">Only dates until</span>
                 <input name="MIRROR_UNTIL" type="date" title="Leave out activity after this day, e.g. after you left. Empty: no limit">
@@ -120,10 +137,10 @@
             </div>
             <p id="tokens" class="hint"></p>
           </details>
-          <div id="settings-error" class="banner error" hidden></div>
+          <div id="settings-error" class="banner error" role="alert" hidden></div>
           <div class="actions">
             <button type="submit" class="primary" title="Write these settings to your settings file (.env). Tokens and other lines in it are kept">Save</button>
-            <span id="settings-saved" class="ok-text" hidden>Saved</span>
+            <span id="settings-saved" class="ok-text" role="status" hidden>Saved</span>
           </div>
         </form>
       </div>
@@ -137,7 +154,8 @@
           <code id="repos-path"></code>.</p>
         <div id="repos-legacy" class="banner info" hidden>This file uses the older <code>remote_repos</code> key. Saving
           moves those URLs into the one list; nothing else changes.</div>
-        <div id="repos-error" class="banner error" hidden></div>
+        <div id="repos-error" class="banner error" role="alert" hidden></div>
+        <div id="repos-kept" class="banner info" role="status" hidden></div>
         <ul id="repo-list" class="repo-list"></ul>
         <p id="repo-empty" class="empty" hidden>No projects yet. Add a path or URL below, or find the repos in a folder.</p>
         <form id="add-repo" class="row">
@@ -154,13 +172,13 @@
         </details>
         <div class="actions">
           <button id="save-repos" class="primary" title="Write the project list (repos.json)">Save projects</button>
-          <span id="repos-saved" class="ok-text" hidden>Saved</span>
+          <span id="repos-saved" class="ok-text" role="status" hidden>Saved</span>
         </div>
       </div>
       <div class="card">
         <div class="card-head">
           <h2><span class="step">3</span> Check</h2>
-          <span id="doc-state" class="pill"></span>
+          <span id="doc-state" class="pill" role="status"></span>
         </div>
         <p class="hint">Checks everything a sync depends on and says how to fix what is wrong: your settings and
           projects, that your commits are found, the mirror repo and folder, your personal email on GitHub, the logins,
@@ -168,18 +186,18 @@
         <div class="actions">
           <button id="doc-run" class="primary" title="Run every check (reads only; takes a few seconds, it asks git and the hosts)">Check my setup</button>
         </div>
-        <div id="doc-error" class="banner error" hidden></div>
+        <div id="doc-error" class="banner error" role="alert" hidden></div>
         <ul id="doc-list" class="checks" hidden></ul>
       </div>
     </section>
 
     <!-- ============================================================ SYNC -->
     <section id="view-sync" role="tabpanel" aria-labelledby="tab-sync" hidden>
-      <div id="not-ready" class="banner warn" hidden></div>
+      <div id="not-ready" class="banner warn" role="status" hidden></div>
       <div class="card">
         <div class="card-head">
           <h2>Run</h2>
-          <span id="run-state" class="pill"></span>
+          <span id="run-state" class="pill" role="status"></span>
         </div>
         <p class="hint"><strong>Preview</strong> changes nothing. <strong>Sync</strong> adds the new dates to your mirror
           as empty commits and pushes them to <code id="sync-remote"></code>.</p>
@@ -188,14 +206,16 @@
           <button id="run-sync" class="primary" title="Add the new dates to your mirror as empty commits and push them to your mirror repo">Sync now</button>
           <button id="run-cancel" class="danger" hidden title="Stop the run now. Temporary clones are deleted; the next sync picks up whatever is still missing">Stop</button>
         </div>
+        <div id="run-error" class="banner error" role="alert" hidden></div>
       </div>
 
       <div id="results" class="card" hidden>
         <div class="card-head"><h2 id="results-title">Result</h2></div>
-        <div id="run-warnings" class="banner warn" hidden></div>
+        <div id="run-warnings" class="banner warn" role="status" hidden></div>
+        <div id="run-left-out" class="banner info" role="status" hidden></div>
         <div class="tiles">
           <div class="tile"><span class="num" id="t-repos">–</span><span class="cap">sources</span></div>
-          <div class="tile"><span class="num" id="t-matching">–</span><span class="cap">your contributions found</span></div>
+          <div class="tile"><span class="num" id="t-matching">–</span><span class="cap" id="t-matching-cap">your contributions found</span></div>
           <div class="tile"><span class="num" id="t-mirrored">–</span><span class="cap">already mirrored</span></div>
           <div class="tile accent"><span class="num" id="t-new">–</span><span class="cap" id="t-new-cap">new</span></div>
         </div>
@@ -204,12 +224,16 @@
             <h3>Your graph from the mirror, last 12 months</h3>
             <span id="cal-note" class="help"></span>
           </div>
-          <div class="cal-scroll"><div id="calendar" class="calendar" role="img"></div></div>
+          <div class="cal-scroll"><div class="cal-body">
+            <div id="cal-months" class="cal-months" aria-hidden="true"></div>
+            <div class="cal-weekdays" aria-hidden="true"><span>Mon</span><span>Wed</span><span>Fri</span></div>
+            <div id="calendar" class="calendar" role="group"></div>
+          </div></div>
           <div class="cal-legend">
             <span>Less</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>More</span>
             <span class="sep"></span><i class="l2 new"></i><span id="cal-new-label">day with new dates</span>
           </div>
-          <p id="cal-day" class="hint" aria-live="polite">Point at a day to see its numbers.</p>
+          <p id="cal-day" class="hint">Point at a day, or move with the arrow keys, to see its numbers.</p>
         </div>
         <table id="sources" class="sources">
           <thead><tr><th>Source</th><th class="n">Found</th><th class="n">Already mirrored</th><th class="n">New</th></tr></thead>
@@ -223,7 +247,7 @@
           <h2>Output</h2>
           <label class="toggle" title="Hide normal output lines and show only warnings and errors"><input type="checkbox" id="only-problems"> Warnings and errors only</label>
         </div>
-        <pre id="log" class="log" aria-live="polite"><span class="muted">Nothing run yet.</span></pre>
+        <pre id="log" class="log" role="log" tabindex="0" aria-label="Output of the run"><span class="muted">Nothing run yet.</span></pre>
       </div>
     </section>
     <!-- ============================================================ ACCOUNTS -->
@@ -231,7 +255,7 @@
       <div class="card">
         <div class="card-head">
           <h2>Logins per host</h2>
-          <span id="acc-state" class="pill"></span>
+          <span id="acc-state" class="pill" role="status"></span>
         </div>
         <p class="hint">Commits are read with plain git, so they need no login here. Pull requests and reviews use the
           login shown for each host: the one that has your commits in your projects. Token values are never shown,
@@ -240,8 +264,8 @@
           <button id="acc-check" class="primary" title="Show which login each host would use, reusing the one chosen last time if it still works">Check logins</button>
           <button id="acc-recheck" class="secondary" title="Compare every login on this computer again and pick the one with your commits (slower)">Compare all logins again</button>
         </div>
-        <div id="acc-error" class="banner error" hidden></div>
-        <div id="acc-note" class="banner info" hidden></div>
+        <div id="acc-error" class="banner error" role="alert" hidden></div>
+        <div id="acc-note" class="banner info" role="status" hidden></div>
         <table id="acc-table" class="sources" hidden>
           <thead><tr><th>Host</th><th>Kind</th><th>Login used</th><th class="n">Projects</th></tr></thead>
           <tbody></tbody>
@@ -262,7 +286,7 @@
           settings and projects saved in Setup each time it starts, so changing them needs nothing here. It syncs every
           profile.</p>
         <div id="sch-not-ready" class="banner warn" hidden>Setup is not complete: scheduled runs will fail until it is.</div>
-        <div id="sch-unsupported" class="banner error" hidden></div>
+        <div id="sch-unsupported" class="banner error" role="status" hidden></div>
         <form id="sch-form">
           <label class="check" title="Sync a few minutes after you log in to this computer"><input type="checkbox" name="login"> <span><strong>At login</strong>
             <span class="help">a few minutes after you log in</span></span></label>
@@ -272,11 +296,11 @@
             <span class="label">Time zone (optional, Linux)</span>
             <input name="timezone" autocomplete="off" title="Time zone of the daily time, e.g. Europe/London. Empty: this computer's time zone" placeholder="local time, or e.g. Europe/London">
           </label>
-          <div id="sch-error" class="banner error" hidden></div>
+          <div id="sch-error" class="banner error" role="alert" hidden></div>
           <div class="actions">
             <button type="submit" class="primary" title="Set up the system scheduler to match these choices">Apply</button>
             <button type="button" id="sch-off" class="secondary" title="Remove every automatic run from the system scheduler">Turn all off</button>
-            <span id="sch-saved" class="ok-text" hidden>Applied</span>
+            <span id="sch-saved" class="ok-text" role="status" hidden>Applied</span>
           </div>
         </form>
         <details class="more" id="sch-steps-box" hidden>
@@ -294,9 +318,11 @@
           <button id="logs-refresh" class="secondary" title="Read the log files again">Refresh</button>
         </div>
         <p class="hint">New commits per sync, from <code id="logs-dir"></code>.</p>
-        <div id="runs-chart" class="runs-chart" role="img" aria-label="Commits created per run"></div>
+        <div id="logs-error" class="banner error" role="alert" hidden></div>
+        <div id="runs-chart" class="runs-chart" role="group" aria-label="Commits created per run"></div>
         <p id="runs-empty" class="empty" hidden>No sync logged yet.</p>
-        <p id="runs-detail" class="hint" aria-live="polite"></p>
+        <p id="runs-detail" class="hint"></p>
+        <p id="runs-cut" class="hint" hidden>Striped bars are far taller than the others and are cut to fit.</p>
       </div>
       <div class="card">
         <div class="card-head">

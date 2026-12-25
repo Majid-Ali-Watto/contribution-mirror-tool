@@ -30,7 +30,7 @@ make test            # optional: the offline test suite, about 30 s (Windows: py
 
 Keep the folder where it is: automatic runs point at it (if you move it later, see [Moving or updating](#moving-or-updating)).
 This guide runs the tool from the folder (`python3 -I src/mirror.py ...`). `pipx install .` instead gives a
-`contribution-mirror` command; see [usage](usage.md#installing-optional).
+`git-contribution-mirror` command; see [usage](usage.md#installing-optional).
 
 ## 3. Prepare GitHub (once)
 

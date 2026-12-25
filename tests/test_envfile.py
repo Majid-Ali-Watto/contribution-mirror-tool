@@ -35,6 +35,13 @@ class Parse(unittest.TestCase):
         with self.assertRaisesRegex(envfile.EnvFileError, "bad variable name"):
             envfile.parse("1BAD=x\n")
 
+    def test_errors_never_repeat_the_line(self):
+        """A token pasted on a line of its own would otherwise reach the page, the log and a notification."""
+        for text in ("ghp_SECRET\n", "ghp-SECRET==\n"):
+            with self.assertRaises(envfile.EnvFileError) as cm:
+                envfile.parse(text)
+            self.assertNotIn("SECRET", str(cm.exception))
+
     def test_windows_style_home(self):
         self.assertEqual(envfile.expand("~\\work"), os.path.expanduser("~") + "\\work")
 

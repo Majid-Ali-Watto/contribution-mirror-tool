@@ -74,7 +74,7 @@ class TheScheduledRun(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(scheduled.main([]), 0)
         title, message = self.notify.call_args[0][:2]
-        self.assertEqual(title, "Contribution mirror sync OK")
+        self.assertEqual(title, "Git Contribution Mirror sync OK")
         self.assertIn("2 new commit(s)", message)
 
     def test_offline_is_reported_as_a_failure_with_an_error_line_and_urgent_notification(self):

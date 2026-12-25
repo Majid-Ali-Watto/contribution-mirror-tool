@@ -57,8 +57,9 @@ class Api:
         self.host, self.prefix = base.netloc, base.path.rstrip("/")
         if self.scheme != "https" and not (self.scheme == "http" and (base.hostname or "") in LOOPBACK):
             raise ValueError(f"refusing to send credentials over {self.scheme}:// to {self.host}")
-        self.headers = {"Accept": "application/json", "User-Agent": "contribution-mirror", **(headers or {})}
+        self.headers = {"Accept": "application/json", "User-Agent": "git-contribution-mirror", **(headers or {})}
         self.local = threading.local()
+        self.cache = {}                         # what a provider looked up through this client (one host, one run)
 
     def at(self, path):
         """The same server and headers at another base path (e.g. GitHub Enterprise's /api/graphql next to /api/v3)."""
@@ -89,12 +90,12 @@ class Api:
         return self._request("POST", self._target(path, None), json.dumps(payload).encode())[0]
 
     def _request(self, method, url, data=None):
-        headers = self.headers if data is None else {**self.headers, "Content-Type": "application/json"}
+        request_headers = self.headers if data is None else {**self.headers, "Content-Type": "application/json"}
         for attempt in range(6):
             try:
                 if getattr(self.local, "conn", None) is None:
                     self.local.conn = self._connect()
-                self.local.conn.request(method, url, body=data, headers=headers)
+                self.local.conn.request(method, url, body=data, headers=request_headers)
                 r = self.local.conn.getresponse()
                 body = r.read(MAX_RESPONSE + 1)
             except (OSError, http.client.HTTPException):

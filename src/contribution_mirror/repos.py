@@ -7,7 +7,7 @@ import time
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
-from .fsutil import write_private
+from .fsutil import make_private, write_private
 from .gitutil import origin_url
 from .logsetup import say, warn
 from .remotes import is_url, repo_key, repo_path, scope_of, url_host
@@ -74,6 +74,21 @@ def read_entries(path):
     return ProjectList(entries, [e for e in entries if e.strip() in paused], bool(extra))
 
 
+def set_aside_if_broken(path):
+    """Rename a project list that cannot be read, so saving a new one never destroys its entries. Returns the new
+    name, or None if the list is fine or missing."""
+    if not os.path.isfile(path):
+        return None
+    try:
+        read_entries(path)
+        return None
+    except ReposFileError:
+        kept = f"{path}.broken-{time.strftime('%Y%m%d-%H%M%S')}"
+        os.replace(path, kept)
+        make_private(kept)
+        return kept
+
+
 def save_entries(path, entries, paused=()):
     """Write the project list (owner-only, atomically). `paused`: the entries runs skip (others are ignored)."""
     data = {"repos": entries}
@@ -100,7 +115,7 @@ def clean_entries(entries):
 def check_entry(entry):
     """What the page shows next to one entry. Never touches the network."""
     if is_example(entry):
-        return {"entry": entry, "kind": "url" if is_url(entry) else "path", "ok": False,
+        return {"entry": entry, "kind": "url" if is_url(entry) else "path", "ok": False, "example": True,
                 "detail": "example from the template: replace it with one of your projects"}
     if is_url(entry):
         return {"entry": entry, "kind": "url", "ok": True, "detail": url_host(entry) or "URL"}

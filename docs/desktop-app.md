@@ -11,27 +11,27 @@ Download the installer for your system from the project's GitHub **Releases** pa
 
 | System | File | Install |
 | --- | --- | --- |
-| Windows 10/11 (x64) | `contribution-mirror-<version>-windows-x86_64-setup.exe` | Run it. It installs for your user only (no administrator rights). |
-| macOS, Apple silicon | `contribution-mirror-<version>-macos-arm64.dmg` | Open it and drag **Contribution Mirror** to Applications. |
-| macOS, Intel | `contribution-mirror-<version>-macos-x86_64.dmg` | The same. |
-| Ubuntu 22.04+, Debian 12+ (x64) | `contribution-mirror_<version>_amd64.deb` | `sudo apt install ./contribution-mirror_<version>_amd64.deb` |
+| Windows 10/11 (x64) | `git-contribution-mirror-<version>-windows-x86_64-setup.exe` | Run it. It installs for your user only (no administrator rights). |
+| macOS, Apple silicon | `git-contribution-mirror-<version>-macos-arm64.dmg` | Open it and drag **Git Contribution Mirror** to Applications. |
+| macOS, Intel | `git-contribution-mirror-<version>-macos-x86_64.dmg` | The same. |
+| Ubuntu 22.04+, Debian 12+ (x64) | `git-contribution-mirror_<version>_amd64.deb` | `sudo apt install ./git-contribution-mirror_<version>_amd64.deb` |
 
-Then open **Contribution Mirror** from the Start menu, Launchpad or the app menu. The page opens in a window of its own (Chrome, Edge, Brave or Chromium; else a browser tab).
+Then open **Git Contribution Mirror** from the Start menu, Launchpad or the app menu. The page opens in a window of its own (Chrome, Edge, Brave or Chromium; else a browser tab).
 **Quit** at the top of the page stops it. Automatic runs keep working while it is stopped.
 
 The installers are not signed yet, so the system warns you the first time:
 
 - **Windows**: SmartScreen says "Windows protected your PC". Click **More info**, then **Run anyway**.
 - **macOS**: "Apple could not verify…". Open **System Settings → Privacy & Security**, and click **Open Anyway** next to
-  the message about Contribution Mirror.
+  the message about Git Contribution Mirror.
 
 ## On the command line
 
 | System | Command |
 | --- | --- |
-| Linux | `contribution-mirror sync` (the `.deb` puts it on your PATH) |
-| macOS | `"/Applications/Contribution Mirror.app/Contents/MacOS/contribution-mirror" sync` |
-| Windows | `"%LOCALAPPDATA%\Programs\Contribution Mirror\contribution-mirror.exe" sync` |
+| Linux | `git-contribution-mirror sync` (the `.deb` puts it on your PATH) |
+| macOS | `"/Applications/Git Contribution Mirror.app/Contents/MacOS/git-contribution-mirror" sync` |
+| Windows | `"%LOCALAPPDATA%\Programs\Git Contribution Mirror\git-contribution-mirror.exe" sync` |
 
 Started with no command, the app opens the page (`ui`).
 
@@ -44,7 +44,7 @@ Started with no command, the app opens the page (`ui`).
 - **Uninstalling** keeps your settings, logs and kept clones.
   - Windows and Linux (.deb): the uninstaller turns off automatic runs first.
   - macOS: turn them off before uninstalling, on the page's **Schedule** tab or with
-    `contribution-mirror schedule uninstall`. Otherwise they would try to start a program that is no longer there.
+    `git-contribution-mirror schedule uninstall`. Otherwise they would try to start a program that is no longer there.
 
 ## Building the installers (maintainers)
 

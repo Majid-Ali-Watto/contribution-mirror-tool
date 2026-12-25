@@ -21,7 +21,7 @@ def command(title, message, urgent=False, platform=None):
     (macOS), or follows `--` so it cannot be read as an option (Linux)."""
     platform = platform or sys.platform
     if platform.startswith("linux"):
-        return ["notify-send", "-u", "critical" if urgent else "normal", "-a", "contribution-mirror", "--", title,
+        return ["notify-send", "-u", "critical" if urgent else "normal", "-a", "git-contribution-mirror", "--", title,
                 message], {}
     if platform == "darwin":
         esc = lambda s: s.replace("\\", "\\\\").replace('"', '\\"')

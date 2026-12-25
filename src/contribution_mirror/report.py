@@ -11,6 +11,8 @@ REMOTE_PREFIX = "remote:"           # labels of URL entries: remote:<repo name>
 SUMMARY_RE = re.compile(r"^SUMMARY mode=(\S+) repos=(\d+) matching=(\d+) already_mirrored=(\d+) "
                         r"(?:would_create|created)=(\d+)")
 SOURCE_RE = re.compile(r"^repo (.+): matching=(\d+) already_mirrored=(\d+) new=(\d+)$")
+RANGE_RE = re.compile(r"^date range +: (\d{4}-\d\d-\d\d) to ")
+LEFT_OUT_RE = re.compile(r"^left out +: (\d+) ")
 LOG_LINE_RE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ (\w+) (.*)$")
 API_NAMES = {f"{API_PREFIX}pull-requests": "Pull requests", f"{API_PREFIX}reviews": "Reviews",
              f"{API_PREFIX}issues": "Issues opened"}
@@ -22,6 +24,8 @@ class RunResult:
     created: int = 0                                           # commits created (or that would be, in a dry run)
     by_source: list = field(default_factory=list)              # [(source name, new commits)]
     dry_run: bool = True
+    left_out: int = 0                                          # dates before the 'from' day that the mirror lacks
+    complete: bool = False                                     # everything could be read: no warning on the way
 
 
 def attribute(per_repo, existing):
@@ -68,7 +72,7 @@ def _summary(m):
 
 def parse_result(lines):
     """Totals and per-source counts from a run's output (the SUMMARY line and the `repo ...:` lines)."""
-    out = {"sources": [], "summary": None, "pushed": None}
+    out = {"sources": [], "summary": None, "pushed": None, "since": None, "left_out": 0}
     for line in lines:
         m = SOURCE_RE.match(line)
         if m:
@@ -80,6 +84,12 @@ def parse_result(lines):
         m = SUMMARY_RE.match(line)
         if m:
             out["summary"] = _summary(m)
+        m = RANGE_RE.match(line)
+        if m:
+            out["since"] = m.group(1)
+        m = LEFT_OUT_RE.match(line)
+        if m:
+            out["left_out"] = int(m.group(1))
         if line in ("pushed", "nothing to push"):
             out["pushed"] = line
     return out
@@ -96,6 +106,8 @@ def read_logs(log_dir, limit=400, max_runs=60):
         except OSError:
             continue
         for line in reversed(lines):
+            if len(entries) >= limit and " SUMMARY mode=" not in line:
+                continue                                     # only runs are still wanted: skip the slow matching
             m = LOG_LINE_RE.match(line)
             if not m:
                 continue

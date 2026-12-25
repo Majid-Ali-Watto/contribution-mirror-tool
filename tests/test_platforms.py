@@ -47,7 +47,7 @@ class Notifications(unittest.TestCase):
 class Systemd(unittest.TestCase):
     def test_service_and_timer(self):
         files = schedule.render_systemd("/usr/bin/python3", "07:30", "Europe/London")
-        service, timer = files["contribution-mirror.service"], files["contribution-mirror.timer"]
+        service, timer = files["git-contribution-mirror.service"], files["git-contribution-mirror.timer"]
         self.assertIn('ExecStart="/usr/bin/python3" "-I"', service)
         self.assertIn('"scheduled"', service)
         self.assertIn("OnStartupSec=5min", timer)
@@ -57,24 +57,24 @@ class Systemd(unittest.TestCase):
     def test_any_folder_name_reaches_the_program_unchanged(self):
         """% is a systemd specifier and quotes/backslashes are escapes: a folder named like that must still work."""
         self.assertEqual(schedule.systemd_word('/srv/x/50% "off"\\y'), '"/srv/x/50%% \\"off\\"\\\\y"')
-        service = schedule.render_systemd("/opt/py 100%/python3")["contribution-mirror.service"]
+        service = schedule.render_systemd("/opt/py 100%/python3")["git-contribution-mirror.service"]
         self.assertIn('ExecStart="/opt/py 100%%/python3" "-I"', service)
 
     def test_no_timezone_means_local_time(self):
-        self.assertIn("OnCalendar=*-*-* 18:00:00\n", schedule.render_systemd("/p")["contribution-mirror.timer"])
+        self.assertIn("OnCalendar=*-*-* 18:00:00\n", schedule.render_systemd("/p")["git-contribution-mirror.timer"])
 
     def test_a_timezone_cannot_add_lines_to_the_timer(self):
         self.assertIn("18:00:00 Europe/London\n", schedule.render_systemd("/p", timezone="Europe/London")
-                      ["contribution-mirror.timer"])
+                      ["git-contribution-mirror.timer"])
         for bad in ("UTC\nOnStartupSec=1s", "Europe/London ExecStart=x", "../x"):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "time zone"):
                 schedule.plan("install", "linux", PY["linux"], timezone=bad, home=HOME["linux"])
 
     def test_install_plan_for_linux(self):
         files, cmds, dels = schedule.plan("install", "linux", PY["linux"], home=HOME["linux"])
-        self.assertEqual(sorted(os.path.basename(p) for p, _ in files), ["contribution-mirror.service", "contribution-mirror.timer"])
+        self.assertEqual(sorted(os.path.basename(p) for p, _ in files), ["git-contribution-mirror.service", "git-contribution-mirror.timer"])
         self.assertTrue(all("/.config/systemd/user/" in p for p, _ in files))
-        self.assertEqual(cmds[-1], ["systemctl", "--user", "enable", "--now", "contribution-mirror.timer"])
+        self.assertEqual(cmds[-1], ["systemctl", "--user", "enable", "--now", "git-contribution-mirror.timer"])
         self.assertEqual(dels, [])
 
 
@@ -95,20 +95,20 @@ class WhereThingsLive(unittest.TestCase):
                          os.path.join("L", "contribution-mirror", "logs"))
 
     def test_messages_name_the_command_the_user_actually_has(self):
-        """A checkout says `mirror.py ...`, an installed copy (pipx) `contribution-mirror ...`."""
+        """A checkout says `mirror.py ...`, an installed copy (pipx) `git-contribution-mirror ...`."""
         import contextlib
         import io
         from contribution_mirror import config, envfile, settings
         with unittest.mock.patch.object(settings, "IN_CHECKOUT", False):
-            self.assertEqual(settings.command_name(), "contribution-mirror")
+            self.assertEqual(settings.command_name(), "git-contribution-mirror")
             with self.assertRaises(envfile.EnvFileError) as cm:
                 envfile.load(os.path.join(os.sep, "nonexistent", ".env"))
-            self.assertIn("run `contribution-mirror setup`", str(cm.exception))
+            self.assertIn("run `git-contribution-mirror setup`", str(cm.exception))
             self.assertNotIn("mirror.py", str(cm.exception))
             out = io.StringIO()
             with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
                 config.setup_main(["--help"])
-            self.assertIn("usage: contribution-mirror setup", out.getvalue())
+            self.assertIn("usage: git-contribution-mirror setup", out.getvalue())
         with unittest.mock.patch.object(settings, "IN_CHECKOUT", True):
             self.assertEqual(settings.command_name(), "mirror.py")
 
@@ -119,15 +119,15 @@ class WhereThingsLive(unittest.TestCase):
         with unittest.mock.patch.object(settings, "IN_CHECKOUT", False):
             self.assertEqual(settings.self_command("py"), ["py", "-I", "-m", "contribution_mirror"])
         # The desktop build is its own program: no interpreter options, no script.
-        self.assertEqual(settings.self_command("/opt/cm/contribution-mirror", ["-u"], frozen=True),
-                         ["/opt/cm/contribution-mirror"])
+        self.assertEqual(settings.self_command("/opt/cm/git-contribution-mirror", ["-u"], frozen=True),
+                         ["/opt/cm/git-contribution-mirror"])
 
 
 class Launchd(unittest.TestCase):
     def test_two_agents_login_and_daily(self):
         files = schedule.render_launchd("/usr/local/bin/python3", "09:05", "/tmp/logs")
-        login = plistlib.loads(files["dev.contribution-mirror.login.plist"])
-        daily = plistlib.loads(files["dev.contribution-mirror.daily.plist"])
+        login = plistlib.loads(files["dev.git-contribution-mirror.login.plist"])
+        daily = plistlib.loads(files["dev.git-contribution-mirror.daily.plist"])
         self.assertTrue(login["RunAtLoad"])
         self.assertIn("--startup-delay", login["ProgramArguments"])
         self.assertEqual(daily["StartCalendarInterval"], {"Hour": 9, "Minute": 5})
@@ -159,7 +159,7 @@ class WindowsTaskScheduler(unittest.TestCase):
         self.assertTrue(run.rstrip().endswith('"scheduled"'))
 
     def test_the_desktop_build_runs_its_windowless_program(self):
-        exe = r"C:\Users\u\AppData\Local\Programs\Contribution Mirror\contribution-mirror.exe"
+        exe = r"C:\Users\u\AppData\Local\Programs\Git Contribution Mirror\git-contribution-mirror.exe"
         with unittest.mock.patch.object(schedule, "self_command", lambda p: [p]):
             run = schedule.render_windows(exe)[0][-1]
         self.assertEqual(run, '"' + exe[:-len(".exe")] + '-w.exe" "scheduled"')
@@ -254,7 +254,7 @@ class TurningRunsOnAndOff(unittest.TestCase):
     def test_linux_reads_a_hand_written_timer(self):
         d = os.path.join(self.home, ".config", "systemd", "user")
         os.makedirs(d)
-        with open(os.path.join(d, "contribution-mirror.timer"), "w") as f:
+        with open(os.path.join(d, "git-contribution-mirror.timer"), "w") as f:
             f.write("[Timer]\n# at login\nOnStartupSec=5min\n# daily\nOnCalendar=*-*-* 18:00:00 Asia/Karachi\n"
                     "Persistent=true\n")
         self.assertEqual(schedule.describe(schedule.current("linux", self.home)),
@@ -279,19 +279,62 @@ class TurningRunsOnAndOff(unittest.TestCase):
 
     def test_windows_tasks_follow_the_choice(self):
         _, run = self.apply("windows", False, True, "14:00")
-        self.assertTrue(run.ran("/Create", "contribution-mirror-daily", "14:00"))
-        self.assertTrue(run.ran("/Delete", "contribution-mirror-login"))
-        self.assertFalse(run.ran("/Create", "contribution-mirror-login"))
+        self.assertTrue(run.ran("/Create", "git-contribution-mirror-daily", "14:00"))
+        self.assertTrue(run.ran("/Delete", "git-contribution-mirror-login"))
+        self.assertFalse(run.ran("/Create", "git-contribution-mirror-login"))
         xml = "<Task><Triggers><CalendarTrigger><StartBoundary>2026-01-01T14:00:00</StartBoundary></CalendarTrigger></Triggers></Task>"
-        answers = Recorder({("schtasks", "/Query", "/TN", "contribution-mirror-login"): (1, "not found"),
-                            ("schtasks", "/Query", "/TN", "contribution-mirror-daily"): (0, xml)})
+        answers = Recorder({("schtasks", "/Query", "/TN", "git-contribution-mirror-login"): (1, "not found"),
+                            ("schtasks", "/Query", "/TN", "contribution-mirror-login"): (1, "not found"),
+                            ("schtasks", "/Query", "/TN", "git-contribution-mirror-daily"): (0, xml)})
         self.assertEqual(schedule.describe(schedule.current("windows", run=answers)), "automatic runs: every day at 14:00")
         _, run = self.apply("windows", False, False)
-        self.assertEqual(len(run.ran("/Delete")), 2)
+        self.assertEqual(len(run.ran("/Delete")), 4)          # both tasks, under today's names and the old ones
+
+    def test_linux_runs_set_up_under_the_old_name_are_read_and_replaced(self):
+        def write_old():
+            for path in schedule._systemd_paths(self.home, schedule.OLD_NAME):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as f:
+                    f.write("[Timer]\nOnCalendar=*-*-* 09:15:00\n")
+        write_old()
+        state = schedule.current("linux", self.home)
+        self.assertEqual((state["login"], state["daily"], state["time"]), (False, True, "09:15"))
+
+        with self.assertRaises(schedule.ScheduleError):       # the new timer cannot start: the old one stays
+            self.apply("linux", True, True, run=Recorder({("systemctl", "--user", "enable"): (1, "no")}))
+        self.assertTrue(all(map(os.path.exists, schedule._systemd_paths(self.home, schedule.OLD_NAME))))
+
+        state, run = self.apply("linux", True, True, "14:00")
+        self.assertEqual((state["login"], state["time"]), (True, "14:00"))
+        self.assertTrue(run.ran("disable", "--now", "contribution-mirror.timer"))
+        self.assertEqual(sorted(schedule.existing_files("linux", self.home)), sorted(schedule._systemd_paths(self.home)))
+
+        write_old()
+        state, run = self.apply("linux", False, False)
+        self.assertEqual((state["login"], state["daily"]), (False, False))
+        self.assertTrue(run.ran("disable", "contribution-mirror.timer") and run.ran("disable", "git-contribution-mirror.timer"))
+        self.assertEqual(schedule.existing_files("linux", self.home), {})
+
+    def test_macos_and_windows_runs_set_up_under_the_old_name_are_read_and_replaced(self):
+        old = schedule._launchd_paths(self.home, schedule.OLD_LABEL)
+        os.makedirs(os.path.dirname(old["daily"]))
+        with open(old["daily"], "wb") as f:
+            f.write(plistlib.dumps({"StartCalendarInterval": {"Hour": 9, "Minute": 15}}))
+        self.assertEqual(schedule.describe(schedule.current("macos", self.home)), "automatic runs: every day at 09:15")
+        _, run = self.apply("macos", True, True)
+        self.assertEqual([c[-1].split("/")[-1] for c in run.ran("bootout")], ["dev.contribution-mirror.daily"])
+        self.assertFalse(os.path.exists(old["daily"]))
+
+        xml = "<StartBoundary>2026-01-01T09:15:00</StartBoundary>"
+        only_old = Recorder({("schtasks", "/Query", "/TN", "contribution-mirror-daily"): (0, xml),
+                             ("schtasks", "/Query"): (1, "not found")})
+        self.assertEqual(schedule.describe(schedule.current("windows", run=only_old)), "automatic runs: every day at 09:15")
+        _, run = self.apply("windows", True, True)
+        self.assertEqual([c[-1] for c in run.ran("/Delete")], list(schedule.OLD_TASKS))
 
     def test_command_line_options(self):
         import posixpath
-        timer_path = posixpath.join(schedule._systemd_dir(self.home), "contribution-mirror.timer")
+        timer_path = posixpath.join(schedule._systemd_dir(self.home), "git-contribution-mirror.timer")
         files, _, _ = schedule.plan("install", "linux", "/p", home=self.home, login=False)
         timer = dict(files)[timer_path]
         self.assertNotIn("OnStartupSec", timer)

@@ -3,12 +3,13 @@ opt-in cache), in parallel, and count each commit once even if it is in several 
 import hashlib
 import os
 import re
+import subprocess
 import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from .fsutil import private_dir
-from .gitutil import origin_url, rmtree, run_git, source_commits, token_env, work_env
+from .gitutil import final, origin_url, rmtree, run_git, source_commits, token_env, work_env
 from .logsetup import warn
 from .providers import host_of
 from .remotes import https_url, is_url, repo_key, scope_of
@@ -28,7 +29,7 @@ def fetch_repo(repo, creds):
     quiet = ["-C", repo, *QUIET]
     env = work_env(repo, batch_ssh=True)
     err = run_git(quiet + ["fetch", "--all", "--quiet"], env, 180)
-    if err is None or err.startswith("timed out"):
+    if err is None or final(err):
         return err
     origin = origin_url(repo)
     pick = creds.pick(scope_of(origin)) if origin and is_url(origin) else None
@@ -43,14 +44,14 @@ def _clone(url, target, creds):
     """Bare, tree-less clone (commits only) of `url` into `target`; the fallback is https + a found token.
     Returns (env that worked, error or None)."""
     env = work_env(batch_ssh=True)
-    err = run_git(CLONE + [url, target], env, 300)
-    if err and not err.startswith("timed out"):
+    err = run_git(CLONE + ["--", url, target], env, 300)
+    if err and not final(err):
         pick = creds.pick(scope_of(url))
         if pick:
             if os.path.exists(target):
                 rmtree(target)
             env = _token_env(pick, env)
-            err2 = run_git(CLONE + [https_url(url), target], env, 300)
+            err2 = run_git(CLONE + ["--", https_url(url), target], env, 300)
             err = None if err2 is None else f"{err} (https fallback via {pick.source} also failed: {err2})"
     return env, err
 
@@ -71,14 +72,15 @@ def _refresh(path, url, creds):
         _commit_graph(path, env)                       # a clone kept by an older version
     fetch = ["-C", path, *QUIET, "fetch", "--quiet", "--prune", "origin"]
     err = run_git(fetch, env, 300)
-    if err and not err.startswith("timed out"):
+    if err and not final(err):
         pick = creds.pick(scope_of(url))
         if pick:
-            run_git(["-C", path, "remote", "set-url", "origin", https_url(url)], env, 30)
+            run_git(["-C", path, "remote", "set-url", "--", "origin", https_url(url)], env, 30)
             try:
                 err2 = run_git(fetch, _token_env(pick, env), 300)
             finally:
-                run_git(["-C", path, "remote", "set-url", "origin", url], env, 30)
+                subprocess.run(["git", "-C", path, "remote", "set-url", "--", "origin", url], env=env, timeout=30,
+                               capture_output=True)                    # not run_git: also when the run is stopping
             err = None if err2 is None else f"{err} (https fallback via {pick.source} also failed: {err2})"
     return err
 
@@ -115,7 +117,15 @@ def clear_tmp(tmp_root):
     private_dir(tmp_root)
 
 
-def remote_dates(url, emails, creds, cache_dir=None, tmp_root=None):
+def _commits(repo, emails, env=None, details=None):
+    """source_commits, and what `details` (details.Details, or None: dates only) wants to know about them."""
+    commits = source_commits(repo, emails, env)
+    if details:
+        details.read(repo, commits, env)
+    return commits
+
+
+def remote_dates(url, emails, creds, cache_dir=None, tmp_root=None, details=None):
     """Scan a repo that is not cloned locally. Returns ({hash: date}, error-or-None).
 
     With a `cache_dir` (the default for `sync`, see settings.CLONE_CACHE) the bare, tree-less clone (commits only) is
@@ -143,7 +153,7 @@ def remote_dates(url, emails, creds, cache_dir=None, tmp_root=None):
             os.replace(tmp, path)
             note = None
         try:
-            return source_commits(path, emails, env), note
+            return _commits(path, emails, env, details), note
         except RuntimeError as e:
             return {}, f"could not read commits, skipped: {e}"
     tmp = tempfile.mkdtemp(prefix="mirror-scan-", dir=tmp_root)
@@ -152,14 +162,14 @@ def remote_dates(url, emails, creds, cache_dir=None, tmp_root=None):
         if err:
             return {}, f"temporary clone failed, skipped: {err}"
         try:
-            return source_commits(tmp + "/r", emails, env), None
+            return _commits(tmp + "/r", emails, env, details), None
         except RuntimeError as e:
             return {}, f"could not read commits, skipped: {e}"
     finally:
         rmtree(tmp)
 
 
-def count_once(per_repo):
+def count_once(per_repo, details=None):
     """[(label, {hash: date})] -> [(label, Counter of dates)], each commit counted only for the first repo that has
     it: a fork, or the same project listed twice (two clones, or a clone and a URL), must not double the count. The
     hashes are only used here, in memory."""
@@ -170,11 +180,13 @@ def count_once(per_repo):
             if sha not in seen:
                 seen.add(sha)
                 c[date] += 1
+                if details:
+                    details.add(label, sha, date)
         out.append((label, c))
     return out
 
 
-def scan_all(repos, remotes, emails, creds, no_fetch=False, cache_dir=None, tmp_root=None):
+def scan_all(repos, remotes, emails, creds, no_fetch=False, cache_dir=None, tmp_root=None, details=None):
     """Commit dates of every project, in parallel. Returns [(label, Counter)] in a stable order: local repos
     first (label = path), then URL entries (label = 'remote:<name>'). Problems are warnings, never crashes."""
     def scan_local(r):
@@ -182,13 +194,13 @@ def scan_all(repos, remotes, emails, creds, no_fetch=False, cache_dir=None, tmp_
         if err:
             warn(f"fetch failed for {r}, scanning what is already local: {err}")
         try:
-            return source_commits(r, emails)
+            return _commits(r, emails, details=details)
         except RuntimeError as e:
             warn(f"could not read commits of {r}, skipped: {e}")
             return {}
 
     def scan_remote(url):
-        commits, err = remote_dates(url, emails, creds, cache_dir, tmp_root)
+        commits, err = remote_dates(url, emails, creds, cache_dir, tmp_root, details)
         if err:
             warn(f"{url}: {err}")
         return commits
@@ -196,4 +208,8 @@ def scan_all(repos, remotes, emails, creds, no_fetch=False, cache_dir=None, tmp_
     with ThreadPoolExecutor(max(1, min(8, len(repos) + len(remotes)))) as ex:
         jobs = [(r, ex.submit(scan_local, r)) for r in repos]
         jobs += [("remote:" + repo_key(u).rsplit("/", 1)[-1], ex.submit(scan_remote, u)) for u in remotes]
-        return count_once([(label, f.result()) for label, f in jobs])
+        try:
+            return count_once([(label, f.result()) for label, f in jobs], details)
+        except BaseException:                              # stopped: the projects not started yet are not read at all
+            ex.shutdown(wait=False, cancel_futures=True)
+            raise

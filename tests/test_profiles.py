@@ -114,7 +114,7 @@ class ScheduledRuns(Tmp):
         self.assertEqual(self.synced, [("", ["default@w.com"]), ("acme", ["acme@w.com"])])
         self.assertEqual(wait.call_count, 1)                                 # the network is checked once
         self.assertEqual([c[0][0] for c in self.notify.call_args_list],
-                         ["Contribution mirror sync OK", "Contribution mirror sync OK (profile acme)"])
+                         ["Git Contribution Mirror sync OK", "Git Contribution Mirror sync OK (profile acme)"])
 
     def test_one_failing_profile_does_not_stop_the_others(self):
         self.write_env("", "broken@w.com")

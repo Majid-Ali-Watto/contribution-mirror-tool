@@ -5,7 +5,7 @@ import os
 import subprocess
 
 from .credentials import env_tokens, helper_token
-from .gitutil import NEUTRAL_CWD, run_git, token_env, work_env
+from .gitutil import NEUTRAL_CWD, error_text, run_git, token_env, work_env
 from .httpapi import Api
 from .logsetup import redact
 from .providers import host_of, provider_for
@@ -134,8 +134,7 @@ def check_remote(remote):
     if r.returncode == 0:
         branches = len([l for l in r.stdout.splitlines() if l.strip()])
         return True, "reachable" + (" (empty repo: the first sync fills it)" if branches == 0 else "")
-    lines = [l for l in r.stderr.strip().splitlines() if l.strip()]
-    return False, redact(" | ".join(lines[-2:]) if lines else f"git exit {r.returncode}") + \
+    return False, redact(error_text(r.stderr, f"git exit {r.returncode}")) + \
         " (the push may still work with a token found automatically)"
 
 
@@ -151,7 +150,7 @@ def ensure_remote(cfg):
     on another host is not)."""
     mirror = cfg.mirror_dir
     if _git(mirror, "remote", "get-url", "origin")[0] != 0:          # first run: connect the mirror to your repo
-        code, _, err = _git(mirror, "remote", "add", "origin", cfg.expected_remote)
+        code, _, err = _git(mirror, "remote", "add", "--", "origin", cfg.expected_remote)
         if code != 0:
             raise PushError(f"cannot set the mirror's remote: {redact(err)}")
     remote = _git(mirror, "remote", "get-url", "origin")[1]
@@ -169,7 +168,7 @@ def fetch_mirror(cfg):
     fallback = _with_token(cfg, ["fetch", "--quiet", https_url(cfg.expected_remote), refspec], 300)
     if fallback is None or "couldn't find remote ref" in fallback:
         return None
-    return redact(f"{err.splitlines()[-1] if err else 'unknown error'} | https fallback: {fallback}")
+    return redact(f"{error_text(err)} | https fallback: {fallback}")
 
 
 def push_mirror(cfg):
@@ -187,5 +186,4 @@ def push_mirror(cfg):
     fallback = _push_with_token(cfg)
     if fallback is None:
         return "pushed"
-    raise PushError(redact(f"push failed: {err.splitlines()[-1] if err else 'unknown error'} | "
-                           f"https fallback: {fallback}"))
+    raise PushError(redact(f"push failed: {error_text(err)} | https fallback: {fallback}"))

@@ -96,6 +96,22 @@ class SyncEndToEnd(SyncSetup):
         self.assertEqual((code, "mirror.py setup" in err), (1, True))
 
 
+class FailedPush(SyncSetup):
+    def test_the_reason_is_printed_last_and_logged(self):
+        with mock.patch.object(sync, "push_mirror", side_effect=PushError("push failed: no route")):
+            code, _, err = self.run_sync(self.work)
+        self.assertEqual((code, err.strip().splitlines()[-1]), (1, "push failed: no route"))
+        with open(os.path.join(self.tmp.name, "logs", "mirror.log"), encoding="utf-8") as f:
+            self.assertIn("ERROR sync failed: push failed: no route", f.read())
+
+    def test_a_warning_before_the_scan_is_shown_once_and_logged(self):
+        with mock.patch.object(sync, "fetch_mirror", return_value="offline"):
+            _, _, err = self.run_sync(self.work)
+        self.assertEqual(err.count("could not fetch your personal repo"), 1, err)
+        with open(os.path.join(self.tmp.name, "logs", "mirror.log"), encoding="utf-8") as f:
+            self.assertIn("WARNING could not fetch your personal repo", f.read())
+
+
 class PushFallbacks(unittest.TestCase):
     CFG = Config([], "Me", "m@p.com", "git@github.com:me/mirror.git", "/m")
 

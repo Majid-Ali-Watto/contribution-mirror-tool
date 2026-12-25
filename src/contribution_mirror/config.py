@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from . import envfile
+from .details import parse_copy
 from .fsutil import make_private, private_dir, write_private
 from .timeutil import parse_day
 from .settings import CLONE_CACHE, ENV_FILE, ENV_TEMPLATE, LOG_DIR, REPOS_FILE, REPOS_TEMPLATE, command_name
@@ -30,8 +31,14 @@ class Config:
     log_dir: str = ""
     clone_cache: str = ""        # keep clones of URL entries here between runs ("" = temporary clones)
     repos_file: str = ""         # the project list: MIRROR_REPOS_FILE (set in the shell), else the default
-    since: str = ""              # MIRROR_SINCE: only dates on or after this day (YYYY-MM-DD); empty = no limit
+    since: str = ""              # MIRROR_SINCE: only dates on or after this day; "auto" = the last successful sync's
     until: str = ""              # MIRROR_UNTIL: only dates on or before this day; empty = no limit
+    copy: tuple = ()             # MIRROR_COPY: what else than the date is copied from new commits (details.PARTS)
+
+
+def bad_identity(name, email):
+    """True if git cannot write `name <email>` as a commit's author: < and > mark where the email starts and ends."""
+    return any(c in name + email for c in "<>")
 
 
 @functools.lru_cache(maxsize=None)
@@ -65,6 +72,19 @@ def clone_cache_dir(value):
     return os.path.abspath(os.path.expanduser(value or CLONE_CACHE))
 
 
+def mirror_dir(get):
+    """The local mirror folder; `get(name)` returns a setting."""
+    return os.path.abspath(os.path.expanduser(get("MIRROR_DIR") or os.path.join("~", "work-contributions")))
+
+
+def clean_since(value):
+    """MIRROR_SINCE as '' (empty: from the last successful sync), 'off' (no limit) or 'YYYY-MM-DD'; else ValueError."""
+    value = (value or "").strip()
+    if value.lower() in ("off", "no", "none", "false"):
+        return "off"
+    return parse_day(value).isoformat() if value else ""
+
+
 def warn_if_readable_by_others(path):
     """On Linux/macOS, a settings file that other users can read is reported (it may hold tokens and emails)."""
     if os.name == "nt":
@@ -90,29 +110,37 @@ def load_config(path=None):
         raise envfile.EnvFileError(f"{path} still has the template's example value for {', '.join(examples)}: fill in "
                                    f"your own (in the file, or on the page: {command_name()} ui)")
     e = os.environ.get
+    if bad_identity(e("PERSONAL_NAME", ""), e("PERSONAL_EMAIL", "")):
+        raise envfile.EnvFileError(f"PERSONAL_NAME and PERSONAL_EMAIL in {path} may not contain < or >")
     limits = {}
     for key in ("MIRROR_SINCE", "MIRROR_UNTIL"):
         value = e(key, "").strip()
         try:
-            limits[key] = parse_day(value).isoformat() if value else ""
+            limits[key] = clean_since(value) if key == "MIRROR_SINCE" else parse_day(value).isoformat() if value else ""
         except ValueError as err:
             raise envfile.EnvFileError(f"{key} in {path}: {err}") from None
-    if limits["MIRROR_SINCE"] and limits["MIRROR_UNTIL"] and limits["MIRROR_SINCE"] > limits["MIRROR_UNTIL"]:
+    since = {"": "auto", "off": ""}.get(limits["MIRROR_SINCE"], limits["MIRROR_SINCE"])
+    if since not in ("", "auto") and limits["MIRROR_UNTIL"] and since > limits["MIRROR_UNTIL"]:
         raise envfile.EnvFileError(f"MIRROR_SINCE is after MIRROR_UNTIL in {path}")
+    try:
+        copy = parse_copy(e("MIRROR_COPY", ""))
+    except ValueError as err:
+        raise envfile.EnvFileError(f"MIRROR_COPY in {path}: {err}") from None
     return Config(
         work_emails=e("WORK_EMAIL", "").split(),
         personal_name=e("PERSONAL_NAME", ""),
         personal_email=e("PERSONAL_EMAIL", ""),
         expected_remote=e("EXPECTED_REMOTE", ""),
-        mirror_dir=os.path.abspath(os.path.expanduser(e("MIRROR_DIR", "") or os.path.join("~", "work-contributions"))),
+        mirror_dir=mirror_dir(e),
         ssh_key=e("PERSONAL_SSH_KEY", ""),
         gh_user=e("WORK_GH_USER", ""),
         pr_reviews=e("MIRROR_PR_REVIEWS", "auto").strip().lower() != "off",
         log_dir=e("MIRROR_LOG_DIR", ""),
         clone_cache=clone_cache_dir(e("MIRROR_CLONE_CACHE", "")),
         repos_file=repos_path(),
-        since=limits["MIRROR_SINCE"],
+        since=since,
         until=limits["MIRROR_UNTIL"],
+        copy=copy,
     )
 
 
