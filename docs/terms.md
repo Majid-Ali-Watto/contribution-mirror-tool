@@ -1,6 +1,6 @@
 # Terms of use
 
-*Last updated: 2026-11-17.*
+*Last updated: 2026-12-25.*
 
 These terms are for anyone who downloads, runs or contributes to this tool. They are written in plain language and are not
 legal advice. If something here conflicts with the [MIT license](../LICENSE), the license governs the code.
@@ -33,7 +33,7 @@ By using the tool you confirm that you are responsible for:
 
 - **Permission.** You have the right to read the repositories and accounts you point it at, and to mirror their
   commit timestamps. Check your employer's or client's policies and any confidentiality obligations; commit times can be
-  sensitive. Do not use credentials that are not yours.
+  sensitive, and commit messages, hashes and project names (copied only if you turn that on) more so. Do not use credentials that are not yours.
 - **Third-party terms.** Your use of GitHub, GitLab, Bitbucket, Azure DevOps, Gitea/Forgejo or any other service remains
   subject to that service's own terms, acceptable-use rules and API limits. The tool makes requests with your credentials
   and counts as your activity.

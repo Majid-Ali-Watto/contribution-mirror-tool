@@ -2,11 +2,14 @@
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 # Variables that hold the tokens the user chose for this tool. They are kept out of every other program's environment
 # (git, ssh, credential helpers, vendor CLIs, notifications): only this process needs them.
@@ -25,6 +28,21 @@ LOG_REFS = ("--branches", "--tags", "--remotes")
 # The current folder may be any folder, so they run from the root of the file system, which no ordinary user can make
 # into a repo (and that git refuses anyway when another user owns it, see safe.directory).
 NEUTRAL_CWD = os.path.abspath(os.sep)
+
+
+# Set when this run was told to stop (SIGTERM): no further git command is started, and one that was cut off is not
+# retried another way.
+STOP = threading.Event()
+STOPPED = "stopped"
+
+# Lines git adds to an error that do not say what went wrong.
+_ERROR_NOISE = re.compile(r"^(hint:|Please make sure you have the correct access rights|and the repository exists\.)")
+
+
+def error_text(stderr, fallback="unknown error"):
+    """The last two lines of git's error output that say something, or `fallback`."""
+    lines = [l.strip() for l in stderr.splitlines() if l.strip() and not _ERROR_NOISE.match(l.strip())]
+    return " | ".join(lines[-2:]) or fallback
 
 
 def child_env(base=None):
@@ -58,8 +76,7 @@ def git_lines(repo, *args, env=None):
             rc = p.wait()
         if rc != 0:
             err.seek(0)
-            lines = [l for l in err.read().strip().splitlines() if l.strip()]
-            raise RuntimeError(f"git {args[0]} failed: {' | '.join(lines[-2:]) if lines else f'exit {rc}'}")
+            raise RuntimeError(f"git {args[0]} failed: {error_text(err.read(), f'exit {rc}')}")
 
 
 # a `Co-authored-by: Name <email>` trailer line (GitHub counts such a commit for every co-author too)
@@ -72,16 +89,24 @@ def source_commits(repo, emails, env=None):
     in a `Co-authored-by:` trailer (pair programming, a squash merge made by someone else): GitHub counts those for
     every co-author. git does the filtering (`--author` / `--grep`, fixed strings, any case, the raw email not the
     .mailmap one), so only your commits reach Python; the exact email is checked again here. Lazy fetching is
-    disabled: all commits are local, so this never needs the network (or credentials)."""
-    out = {}
+    disabled: all commits are local, so this never needs the network (or credentials). Both passes walk the whole
+    history, so they run at the same time."""
     env = {**(env or os.environ), "GIT_NO_LAZY_FETCH": "1"}
     common = ["log", *LOG_REFS, "--no-use-mailmap", "--no-show-signature", "--fixed-strings", "--regexp-ignore-case"]
-    for line in git_lines(repo, *common, *[f"--author=<{e}>" for e in sorted(emails)], LOG_FORMAT, env=env):
-        sha, _, rest = line.partition(" ")
-        email, _, date = rest.rpartition(" ")
-        if date and email.lower() in emails:
-            out[sha] = canonical_date(date)
-    record = None                                           # [hash, date, message lines] of the commit being read
+    with ThreadPoolExecutor(1) as ex:
+        co_authored = ex.submit(_co_authored_commits, repo, emails, common, env)
+        out = {}
+        for line in git_lines(repo, *common, *[f"--author=<{e}>" for e in sorted(emails)], LOG_FORMAT, env=env):
+            sha, _, rest = line.partition(" ")
+            email, _, date = rest.rpartition(" ")
+            if date and email.lower() in emails:
+                out[sha] = canonical_date(date)
+        return {**co_authored.result(), **out}
+
+
+def _co_authored_commits(repo, emails, common, env):
+    """{commit hash: author date} of the commits with a `Co-authored-by:` trailer naming one of `emails`."""
+    out, record = {}, None                                  # record: [hash, date, message lines] being read
     for line in git_lines(repo, *common, *[f"--grep=<{e}>" for e in sorted(emails)],
                           f"--format={_RECORD}%H %aI%n%B", env=env):
         if line.startswith(_RECORD):
@@ -94,9 +119,22 @@ def source_commits(repo, emails, env=None):
 
 
 def _co_authored(record, emails, out):
-    if record and len(record) == 3 and record[0] not in out:
+    if record and len(record) == 3:
         if any(m.lower() in emails for m in _CO_AUTHOR.findall("\n".join(record[2]))):
             out[record[0]] = canonical_date(record[1])
+
+
+def commit_messages(repo, hashes, env=None):
+    """{commit hash: full message} of these commits (only local data, like source_commits)."""
+    if not hashes:
+        return {}
+    r = subprocess.run(["git", "-C", repo, "log", "--no-walk=unsorted", "--stdin", "--no-show-signature",
+                        f"--format={_RECORD}%H%n%B"], input="\n".join(hashes) + "\n", capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", env={**(env or os.environ), "GIT_NO_LAZY_FETCH": "1"})
+    if r.returncode != 0:
+        raise RuntimeError(f"git log failed: {error_text(r.stderr, f'exit {r.returncode}')}")
+    found = re.split(rf"^{_RECORD}([0-9a-f]{{40,64}})\n", r.stdout, flags=re.M)
+    return dict(zip(found[1::2], found[2::2]))
 
 
 def source_dates(repo, emails, env=None):
@@ -143,7 +181,9 @@ def token_env(auth_header, host, base=None):
 
 
 def run_git(args, env, timeout):
-    """Run git; returns None on success or the last line of its error output."""
+    """Run git; returns None on success, else what went wrong in one line (STOPPED once the run was told to stop)."""
+    if STOP.is_set():
+        return STOPPED
     try:
         r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
                            env=env, timeout=timeout)
@@ -151,8 +191,13 @@ def run_git(args, env, timeout):
         return f"timed out after {timeout}s"
     if r.returncode == 0:
         return None
-    lines = [l.strip() for l in r.stderr.strip().splitlines() if l.strip()]
-    return " | ".join(lines[-2:]) if lines else f"exit {r.returncode}"
+    # -SIGTERM: git got the signal that stops the whole run, maybe before this process has handled it
+    return STOPPED if STOP.is_set() or r.returncode == -signal.SIGTERM else error_text(r.stderr, f"exit {r.returncode}")
+
+
+def final(err):
+    """True if a failed run_git is not worth another try with a token: it timed out, or the run is stopping."""
+    return err == STOPPED or err.startswith("timed out")
 
 
 def origin_url(repo):

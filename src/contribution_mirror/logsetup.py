@@ -9,6 +9,7 @@ from .fsutil import make_private, private_dir
 from .settings import LOG_BACKUPS, LOG_MAX_BYTES
 
 log = logging.getLogger("mirror")
+warned = []                     # every warning so far: a run that added none could read everything
 
 # user[:password-or-token]@ in an http(s) URL (user:token@ or token@ before the host, also inside git+https URLs): all
 # of it, since a token is often the user part alone
@@ -64,5 +65,7 @@ def say(msg):
 def warn(msg):
     """A problem that does not stop the run: on stderr and as a WARNING line in the log."""
     msg = redact(msg)
+    warned.append(msg)
     print(f"warning: {msg}", file=sys.stderr)
-    log.warning("%s", msg)
+    if log.handlers:                                     # without a log file Python would print it a second time
+        log.warning("%s", msg)

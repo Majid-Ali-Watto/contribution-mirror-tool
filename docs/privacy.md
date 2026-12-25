@@ -1,6 +1,6 @@
 # Privacy
 
-*Last updated: 2026-11-20.*
+*Last updated: 2026-12-25.*
 
 **Short version: this tool runs on your own computer, and the developer never receives any data from it.** There is no
 account, no telemetry, no analytics and no server run by the developer. Everything below describes what the software
@@ -23,8 +23,9 @@ git hosts it supports (`api.github.com`, `api.bitbucket.org`, `dev.azure.com`), 
 | Your settings file (`.env`) and project list (`repos.json`) | to know who you are and which projects to scan | stay in those files, on your computer, private to you ([where they are](configuration.md#where-the-files-are)) |
 | Tokens and logins already on your computer: environment variables, the `gh` / `glab` / `az` command line tools, your git credential helper | to talk to your git host | used in memory for the request; **never printed, logged or written to disk** by the tool |
 
-It does **not** read or copy source code, file names or paths, commit messages, commit hashes, repository names or pull
-request titles into the mirror. See [how it works](how-it-works.md).
+It does **not** copy source code, file names or paths, or pull request titles into the mirror. Commit messages, commit
+hashes and project names are not copied either, unless you choose them with `MIRROR_COPY`
+([copying more than the date](configuration.md#copying-more-than-the-date)); it is off by default. See [how it works](how-it-works.md).
 
 ## The setup page
 
@@ -35,11 +36,11 @@ except what a sync sends anyway. Token values are never shown on it. Details: [G
 ## What the tool writes
 
 - **Your mirror repo** (on the host you choose): empty commits with the message `mirror`, your chosen name and email, and
-  the original dates. This is the only data that leaves your computer on purpose, and it goes to *your own* repository.
+  the original dates, plus the commit details you chose with `MIRROR_COPY`, if any. This is the only data that leaves your computer on purpose, and it goes to *your own* repository.
 - **Local files** in your log folder ([where it is](configuration.md#where-the-files-are)): `mirror.log` (a summary line per run,
   warnings, and the names of your repo folders; never tokens) and `api-state.json` (per host: your account name, where its
   login came from, the time of the last run, and a hash of the listed and paused projects, not their names; and what
-  kind of server each self-hosted host is). They are owner-only (mode 600 on Linux and macOS), like your settings file
+  kind of server each self-hosted host is) and `last-sync.json` (a day and a hash of your setup). They are owner-only (mode 600 on Linux and macOS), like your settings file
   and project list, and so are the rotated copies of the log.
 - **Clones** of repos you listed by URL: commit metadata only (authors, dates, messages), kept between runs in
   `~/contribution-mirror-clones` (owner-only; `MIRROR_CLONE_CACHE` chooses another folder) so each run only fetches new

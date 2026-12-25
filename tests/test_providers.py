@@ -75,6 +75,18 @@ class HowATokenIsSent(unittest.TestCase):
             self.assertEqual(PROVIDERS["gitlab"].api_url("gitlab.com"), "https://override/api/v4")
 
 
+class GitLabLookups(unittest.TestCase):
+    def test_projects_are_looked_up_once_per_run(self):
+        with FakeHost() as host:
+            host.routes.update({"/user": (200, {"id": 7, "username": "me"}), "/users/7/events": (200, []),
+                                "/projects/g%2Fa": (200, {"id": 1}), "/projects/g%2Fb": (200, {"id": 2})})
+            gitlab, api = PROVIDERS["gitlab"], Api(host.url, {})
+            gitlab.fetch(api, "me", ["g/a", "g/b"], date(2026, 1, 1))
+            gitlab.fetch_issues(api, "me", ["g/a", "g/b"], date(2026, 1, 1))
+        asked = [r["path"] for r in host.requests]
+        self.assertEqual([asked.count(p) for p in ("/user", "/projects/g%2Fa", "/projects/g%2Fb")], [1, 1, 1])
+
+
 class AgainstAFakeHost(unittest.TestCase):
     """Each provider's queries, run against a local server that answers like the vendor's documented API."""
 

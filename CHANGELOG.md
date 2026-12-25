@@ -1,18 +1,56 @@
 # Changelog
 
-What changed in each version. `mirror.py --version` (`contribution-mirror --version` when installed) prints the
+What changed in each version. `mirror.py --version` (`git-contribution-mirror --version` when installed) prints the
 version you have; the setup page shows it under its title. To update a checkout: `git pull`. An installed copy:
 `pipx install --force <wheel URL>` with the wheel of the newest release, or `pipx install --force .` from a checkout.
 
 ## 1.4.0 (unreleased)
 
+### Changed
+- **The tool is now called Git Contribution Mirror**, and an installed copy's command is `git-contribution-mirror`
+  (before: `contribution-mirror`). Your settings, logs, kept clones and mirror repo stay where they are and keep working.
+  - Installed with pipx: `pipx uninstall contribution-mirror`, install again, then `git-contribution-mirror schedule
+    install` if you use automatic runs.
+  - Installed from a `.deb`: the new package replaces the old one, which turns automatic runs off. Turn them on again
+    on the **Schedule** tab.
+  - From a checkout nothing is needed. Automatic runs set up under the old name keep running, and get the new name the
+    next time you change the schedule.
+- **"Only dates from" fills itself in with the day of the last successful sync**, and an empty `MIRROR_SINCE` now means
+  that instead of "no limit". A sync says how many older dates that are not in your mirror it left out (e.g. commits
+  pushed late). `MIRROR_SINCE=off`, or unticking it on the page, reads everything as before. See
+  [from the last successful sync](docs/configuration.md#from-the-last-successful-sync).
+
 ### Added
 - **Desktop app**: installers for Windows (setup `.exe`), macOS (`.dmg`, Apple silicon and Intel) and Linux (`.deb`)
-  that need no Python. Open **Contribution Mirror** from the app menu and the page opens in your browser; every command
+  that need no Python. Open **Git Contribution Mirror** from the app menu and the page opens in your browser; every command
   works on the command line too. See [the desktop app](docs/desktop-app.md).
 - **The page opens in a window of its own** (an app window of Chrome, Edge, Brave or Chromium) instead of a browser
   tab; without one of them it still opens in your default browser.
 - **Quit** at the top of the page stops it (Ctrl+C in the terminal still works).
+- **Copy more than the date, if you want to**: `MIRROR_COPY` (`--copy`; **More options** on the page) adds the commit
+  message or its first line, the hash and the project's name to new mirror commits. Off by default. References, `@names`
+  and co-author lines in a copied message are made harmless. See
+  [copying more than the date](docs/configuration.md#copying-more-than-the-date).
+- The calendar shows months and weekdays, and its days can be reached with the arrow keys.
+
+### Fixed
+- **A retried request keeps its login.** After a rate limit or a server error the retry was sent without it, so pull
+  requests and reviews could be missed. If a run was affected, `--full-api` reads the whole year again.
+- **Stop** ends a run at once, also with many projects, and the page says "Stopped" instead of "Failed (exit 143)".
+- A sync whose push failed is shown as failed, with the reason, and gets an `ERROR` line in the log. Git's error now
+  names the cause (e.g. "Connection refused") instead of its last line of advice.
+- Saving the project list over a `repos.json` that cannot be read keeps the old file as `repos.json.broken-<time>`.
+- A bad line in the settings file is reported by its number only: the text could be a token.
+- The page shows the real error when a settings file cannot be read or written, instead of "lost its connection".
+- Switching profiles clears the other profile's results; old error messages go away; leaving with unsaved changes asks
+  first; example projects are named as the reason a run is not possible; a name with `<` or `>` is refused.
+- The run's output can be scrolled while it runs. Messages are announced by screen readers, the keyboard place is kept
+  after **Remove**, pale text has enough contrast, all tabs fit on a phone, and one huge sync no longer flattens the chart.
+- A project entry that starts with `-` is never read by git as an option.
+
+### Faster
+- The two passes over a repo's history run at the same time, **Check** reads the local clones in parallel, GitLab
+  projects are looked up in parallel and once per run, and the Logs tab opens faster with large logs.
 
 ## 1.3.0 (2026-11-28)
 

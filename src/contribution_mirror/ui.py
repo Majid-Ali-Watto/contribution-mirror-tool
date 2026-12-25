@@ -28,11 +28,12 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import doctor, envfile
+from . import doctor, envfile, last_sync
 from . import repos as repolist
 from . import schedule as scheduler
 from . import __version__
-from .config import DEFAULT_ENV_FILE, REQUIRED, placeholders, check_profile_name, current_profile, list_profiles, profile_paths
+from .config import DEFAULT_ENV_FILE, REQUIRED, bad_identity, clean_since, placeholders, check_profile_name, current_profile, list_profiles, profile_paths
+from .details import parse_copy
 from .gitutil import NEUTRAL_CWD, child_env
 from .logsetup import redact
 from .push import check_remote
@@ -60,7 +61,7 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TOKEN_VARS = WORK_TOKEN_VARS
 # the settings this page edits; everything else in .env (tokens, comments, advanced keys) is left as it is
 FIELDS = ("WORK_EMAIL", "PERSONAL_NAME", "PERSONAL_EMAIL", "EXPECTED_REMOTE", "MIRROR_DIR", "MIRROR_PR_REVIEWS",
-          "MIRROR_CLONE_CACHE", "MIRROR_SINCE", "MIRROR_UNTIL")
+          "MIRROR_CLONE_CACHE", "MIRROR_SINCE", "MIRROR_UNTIL", "MIRROR_COPY")
 MAX_LINES = 5000
 MAX_BODY = 1_000_000
 
@@ -92,7 +93,9 @@ def validate_settings(data):
     values["WORK_EMAIL"] = " ".join(dict.fromkeys(emails))
     if not values["PERSONAL_NAME"]:
         problems.append("Your name: needed for the mirror commits")
-    if not EMAIL_RE.match(values["PERSONAL_EMAIL"]):
+    elif bad_identity(values["PERSONAL_NAME"], ""):
+        problems.append("Your name: < and > cannot be used in a commit's author name")
+    if not EMAIL_RE.match(values["PERSONAL_EMAIL"]) or bad_identity("", values["PERSONAL_EMAIL"]):
         problems.append("Personal email: needed, and it must be verified on your personal account")
     remote = values["EXPECTED_REMOTE"]
     if not remote:
@@ -105,13 +108,17 @@ def validate_settings(data):
     if values["MIRROR_PR_REVIEWS"].lower() not in ("", "on", "auto", "off"):
         problems.append("Pull requests and reviews: on or off")
     values["MIRROR_PR_REVIEWS"] = "off" if values["MIRROR_PR_REVIEWS"].lower() == "off" else ""
-    for key, what in (("MIRROR_SINCE", "From"), ("MIRROR_UNTIL", "Until")):
-        if values[key]:
-            try:
-                values[key] = parse_day(values[key]).isoformat()
-            except ValueError as e:
-                problems.append(f"{what}: {e}")
-    if values["MIRROR_SINCE"] and values["MIRROR_UNTIL"] and values["MIRROR_SINCE"] > values["MIRROR_UNTIL"]:
+    try:
+        values["MIRROR_COPY"] = ",".join(parse_copy(values["MIRROR_COPY"]))
+    except ValueError as e:
+        problems.append(f"Copy: {e}")
+    for key, what, clean in (("MIRROR_SINCE", "From", clean_since),
+                             ("MIRROR_UNTIL", "Until", lambda v: parse_day(v).isoformat() if v else "")):
+        try:
+            values[key] = clean(values[key])
+        except ValueError as e:
+            problems.append(f"{what}: {e}")
+    if values["MIRROR_SINCE"] not in ("", "off") and values["MIRROR_UNTIL"] and values["MIRROR_SINCE"] > values["MIRROR_UNTIL"]:
         problems.append("Dates: 'from' is after 'until'")
     if problems:
         raise BadRequest("; ".join(problems))
@@ -125,6 +132,7 @@ class Job:
     `dates_path`: where the run writes its dates per day (for the calendar), read once it has finished."""
     def __init__(self, mode, cmd, env, dates_path=None):
         self.mode, self.lines, self.code, self.started = mode, [], None, time.time()
+        self.dropped, self.cancelled = 0, False        # dropped: how many of the oldest lines are no longer kept
         self.dates_path, self._days = dates_path, None
         self.lock = threading.Lock()
         # its own process group, so Cancel stops the git processes it started too (see cancel)
@@ -141,6 +149,7 @@ class Job:
                 with self.lock:
                     self.lines.append(redact(line.rstrip("\n")))
                     if len(self.lines) > MAX_LINES:
+                        self.dropped += len(self.lines) - MAX_LINES
                         del self.lines[: len(self.lines) - MAX_LINES]
         code = self.proc.wait()
         with self.lock:
@@ -157,6 +166,7 @@ class Job:
         ended, and the next run deletes whatever temporary clone was left."""
         if not self.running:
             return
+        self.cancelled = True
         try:
             if os.name == "nt":
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)], capture_output=True, timeout=30,
@@ -177,10 +187,14 @@ class Job:
         return self._days or None
 
     def view(self, since=0):
+        """The run for the page, with the output lines from number `since` on (None: no lines)."""
         with self.lock:
-            lines, code = list(self.lines), self.code
-        return {"mode": self.mode, "running": code is None, "exit_code": code, "since": len(lines),
-                "lines": lines[since:], "result": parse_result(lines), "started": self.started,
+            lines, code, dropped = list(self.lines), self.code, self.dropped
+        total = dropped + len(lines)
+        return {"mode": self.mode, "running": code is None, "exit_code": code, "since": total,
+                "stopped": self.cancelled and code != 0,
+                "lines": lines[max(0, (total if since is None else since) - dropped):],
+                "result": parse_result(lines), "started": self.started,
                 "days": self.days() if code is not None else None}
 
 
@@ -226,8 +240,14 @@ class App:
         with self.job_lock:
             if self.job and self.job.running:
                 raise BadRequest("wait for the run to finish before switching profiles")
-            self.profile = name
-        return self.state()
+            before = self.profile, self.job
+            if name != self.profile:
+                self.profile, self.job = name, None          # the last run was another profile's
+            try:
+                return self.state()
+            except Exception:                                # e.g. its settings file cannot be read: stay here
+                self.profile, self.job = before
+                raise
 
     def child_env(self):
         """Environment of the runs and checks started from the page: the page's own files and profile."""
@@ -258,6 +278,8 @@ class App:
         missing = [k for k in REQUIRED if not current[k].strip()] + placeholders(current)
         return {
             "settings": settings,
+            "last_sync": last_sync.since(lambda k: os.environ.get(k) or values.get(k, ""), self.repos_path,
+                                         self.log_dir(), self.profile),
             "env_exists": os.path.isfile(self.env_path),
             "overridden": sorted(k for k in FIELDS if os.environ.get(k, "").strip()),
             "tokens": [k for k in TOKEN_VARS if (values.get(k) or os.environ.get(k, "")).strip()],
@@ -271,7 +293,7 @@ class App:
             "profiles": self.profiles(),
             "version": __version__,
             "command": command_name(),
-            "job": self.job.view(len(self.job.lines)) if self.job else None,
+            "job": self.job.view(None) if self.job else None,
         }
 
     def save_settings(self, data):
@@ -288,8 +310,9 @@ class App:
         except ValueError as e:
             raise BadRequest(str(e)) from None
         with self.write_lock:
+            kept = repolist.set_aside_if_broken(self.repos_path)
             repolist.save_entries(self.repos_path, entries, paused)
-        return self.state()
+        return {**self.state(), "repos_kept": kept}
 
     @staticmethod
     def find_repos(folder):
@@ -310,6 +333,10 @@ class App:
                 ["--dry-run"] if mode == "preview" else [])
             self.job = Job(mode, cmd, self.child_env(), dates)
         return self.job.view()
+
+    def job_view(self, since):
+        job = self.job
+        return job.view(since) if job else None
 
     # ----------------------------------------------------------------------------------------------- accounts
     def accounts(self, recheck=False):
@@ -400,7 +427,7 @@ def make_handler(app, token, port, launch=None, stop=None):
     allowed_origins = {f"http://{h}" for h in allowed_hosts}
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "contribution-mirror-ui"
+        server_version = "git-contribution-mirror-ui"
         sys_version = ""
 
         def log_message(self, *a):
@@ -424,7 +451,18 @@ def make_handler(app, token, port, launch=None, stop=None):
             return self.headers.get("Host", "") in allowed_hosts
 
         def _token_ok(self):
-            return hmac.compare_digest(self.headers.get("X-Mirror-Token", ""), token)
+            return _same(self.headers.get("X-Mirror-Token", ""), token)
+
+        def _answer(self, action):
+            """Send what `action` returns, or its error as a message the page can show (never a dropped connection)."""
+            try:
+                status, body = 200, action()
+            except (ValueError, envfile.EnvFileError) as e:         # BadRequest too
+                status, body = 400, {"error": redact(e)}
+            except OSError as e:
+                where = f": {e.filename}" if e.filename else ""
+                status, body = 500, {"error": redact(f"{e.strerror or e}{where}")}
+            return self._send(status, body)
 
         def do_GET(self):
             if not self._host_ok():
@@ -439,19 +477,15 @@ def make_handler(app, token, port, launch=None, stop=None):
             if not self._token_ok():
                 return self._send(403, {"error": "missing or wrong session token: open the link printed in the terminal"})
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
-            try:
-                if u.path == "/api/state":
-                    return self._send(200, app.state())
-                if u.path == "/api/schedule":
-                    return self._send(200, app.schedule_state())
-                if u.path == "/api/logs":
-                    return self._send(200, app.logs(max(1, min(2000, _int(q, "limit", 400)))))
-                if u.path == "/api/job":
-                    since = max(0, _int(q, "since", 0))
-                    return self._send(200, app.job.view(since) if app.job else None)
-            except BadRequest as e:
-                return self._send(400, {"error": str(e)})
-            return self._send(404, {"error": "not found"})
+            routes = {
+                "/api/state": app.state,
+                "/api/schedule": app.schedule_state,
+                "/api/logs": lambda: app.logs(max(1, min(2000, _int(q, "limit", 400)))),
+                "/api/job": lambda: app.job_view(max(0, _int(q, "since", 0))),
+            }
+            if u.path not in routes:
+                return self._send(404, {"error": "not found"})
+            return self._answer(routes[u.path])
 
         def _body(self):
             """The decoded JSON body of a POST. Raises BadRequest for a negative or oversized length."""
@@ -466,7 +500,7 @@ def make_handler(app, token, port, launch=None, stop=None):
         def _session(self, data):
             """Trade the one-time launch code for the session token (see the module docstring)."""
             code = str((data or {}).get("code", "")) if isinstance(data, dict) else ""
-            if launch is None or not code or not hmac.compare_digest(code, launch.code):
+            if launch is None or not code or not _same(code, launch.code):
                 return self._send(403, {"error": "this link is not valid: open the link printed in the terminal"})
             if not launch.take():
                 return self._send(403, {"error": "this link was already used, so someone else may have it: the page "
@@ -486,33 +520,36 @@ def make_handler(app, token, port, launch=None, stop=None):
                 return self._send(415, {"error": "JSON only"})
             try:
                 data = self._body()
-                if path == "/api/session":
-                    return self._session(data)
-                arg = lambda key: (data or {}).get(key) if isinstance(data, dict) else None
-                routes = {
-                    "/api/settings": lambda: app.save_settings(data),
-                    "/api/repos": lambda: app.save_repos(data),
-                    "/api/find-repos": lambda: app.find_repos(str(arg("folder") or "")),
-                    "/api/check-remote": lambda: dict(zip(("ok", "message"),
-                                                          check_remote(str(arg("remote") or "").strip()))),
-                    "/api/run": lambda: app.start(arg("mode")),
-                    "/api/accounts": lambda: app.accounts(bool(arg("recheck"))),
-                    "/api/doctor": lambda: app.doctor(),
-                    "/api/profile": lambda: app.set_profile(data),
-                    "/api/schedule": lambda: app.set_schedule(data),
-                    "/api/cancel": lambda: (app.job.cancel() if app.job else None) or {"ok": True},
-                    "/api/quit": lambda: (stop() if stop else None) or {"ok": True},
-                }
-                route = routes.get(path)
-                if route is None:
-                    return self._send(404, {"error": "not found"})
-                return self._send(200, route())
-            except BadRequest as e:
-                return self._send(400, {"error": str(e)})
-            except (ValueError, envfile.EnvFileError) as e:
+            except ValueError as e:                                 # BadRequest too
                 return self._send(400, {"error": redact(e)})
+            if path == "/api/session":
+                return self._session(data)
+            arg = lambda key: (data or {}).get(key) if isinstance(data, dict) else None
+            routes = {
+                "/api/settings": lambda: app.save_settings(data),
+                "/api/repos": lambda: app.save_repos(data),
+                "/api/find-repos": lambda: app.find_repos(str(arg("folder") or "")),
+                "/api/check-remote": lambda: dict(zip(("ok", "message"),
+                                                      check_remote(str(arg("remote") or "").strip()))),
+                "/api/run": lambda: app.start(arg("mode")),
+                "/api/accounts": lambda: app.accounts(bool(arg("recheck"))),
+                "/api/doctor": lambda: app.doctor(),
+                "/api/profile": lambda: app.set_profile(data),
+                "/api/schedule": lambda: app.set_schedule(data),
+                "/api/cancel": lambda: (app.job.cancel() if app.job else None) or {"ok": True},
+                "/api/quit": lambda: (stop() if stop else None) or {"ok": True},
+            }
+            route = routes.get(path)
+            if route is None:
+                return self._send(404, {"error": "not found"})
+            return self._answer(route)
 
     return Handler
+
+
+def _same(given, secret):
+    """Constant-time comparison; as bytes, since compare_digest refuses text that is not ASCII."""
+    return hmac.compare_digest(given.encode("utf-8", "replace"), secret.encode())
 
 
 def _int(query, key, default):
@@ -613,7 +650,7 @@ def main(argv):
     except OSError as e:
         print(f"cannot start the page: {e}", file=sys.stderr)
         return 1
-    print("Contribution mirror is open at (this link is your key; do not share it):")
+    print("Git Contribution Mirror is open at (this link is your key; do not share it):")
     print(f"  {url}")
     print("Press Ctrl+C here, or Quit on the page, to stop.", flush=True)
     if not a.no_browser:

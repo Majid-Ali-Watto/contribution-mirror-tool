@@ -10,6 +10,7 @@ import os
 import stat
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
@@ -120,11 +121,17 @@ def check_work_emails(emails, local, urls):
             "; URL entries are cloned and counted by the next sync" if urls else ""))]
     checks, total = [], 0
     who = " or ".join(sorted(emails))
-    for repo in local:
+
+    def count(repo):
         try:
-            n = len(source_commits(repo, emails))
+            return len(source_commits(repo, emails))
         except RuntimeError as e:
-            checks.append(Check(WARN, "Work email", f"{repo}: could not read its commits: {e}"))
+            return e
+    with ThreadPoolExecutor(min(8, len(local))) as ex:
+        counts = list(ex.map(count, local))
+    for repo, n in zip(local, counts):
+        if isinstance(n, RuntimeError):
+            checks.append(Check(WARN, "Work email", f"{repo}: could not read its commits: {n}"))
             continue
         total += n
         if n == 0:
@@ -208,6 +215,10 @@ def check_github(cfg, find_token=push.owner_token):
             out.append(Check(FAIL, "Mirror repo settings", f"default branch is '{branch}', but the mirror is pushed to "
                              "'main': GitHub only counts commits on the default branch",
                              "set the default branch to main (repo Settings > General)"))
+        elif cfg.copy and not repo.get("private"):
+            out.append(Check(WARN, "Mirror repo settings", f"{path} is public, and MIRROR_COPY adds commit details "
+                             f"({', '.join(cfg.copy)}): anyone can read them", "make the repo private (repo Settings > "
+                             "General), or empty MIRROR_COPY"))
         elif repo.get("private"):
             out.append(Check(OK, "Mirror repo settings", f"{path}: private, default branch main. Your graph shows it "
                              "only with 'Include private contributions on my profile' switched on (profile settings)"))

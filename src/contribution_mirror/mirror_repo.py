@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 
 from .gitutil import canonical_date, git, git_lines
-from .settings import MSG
+from .settings import MIRRORED_BY, MSG
 
 MARKER = "contribution-mirror.mirror"     # git config key set in a repo this tool created (or adopted) as the mirror
 
@@ -17,17 +17,20 @@ def raw_date(iso):
     sign = "+" if mins >= 0 else "-"
     return int(dt.timestamp()), f"{sign}{abs(mins) // 60:02d}{abs(mins) % 60:02d}"
 
-def write_commits(mirror, dates, name, email):
-    """Create one empty commit per date on `main` with a single `git fast-import` process."""
+def write_commits(mirror, dates, name, email, messages=None):
+    """Create one empty commit per date on `main` with a single `git fast-import` process. `messages` = {date: [message,
+    ...]} for the commits that say more than MSG (see details.py)."""
+    left = {d: list(m) for d, m in (messages or {}).items()}
+    commits = [(raw_date(d), left[d].pop(0) if left.get(d) else MSG) for d in dates]
     has_main = subprocess.run(["git", "-C", mirror, "rev-parse", "--verify", "-q", "refs/heads/main^0"],
                               capture_output=True).returncode == 0
     ident = f"{name} <{email}>"
-    msg = MSG.encode()
     first = has_main
     with subprocess.Popen(["git", "-C", mirror, "fast-import", "--quiet", "--date-format=raw"],
                           stdin=subprocess.PIPE, stderr=subprocess.PIPE) as p:   # closes the pipes on exit
         try:
-            for ts, tz in sorted(raw_date(d) for d in dates):
+            for (ts, tz), message in sorted(commits, key=lambda c: c[0]):
+                msg = message.encode("utf-8", "replace")
                 p.stdin.write(f"commit refs/heads/main\nauthor {ident} {ts} {tz}\ncommitter {ident} {ts} {tz}\n"
                               f"data {len(msg)}\n".encode() + msg + b"\n")
                 if first:   # first commit continues the existing branch instead of starting a new root
@@ -56,11 +59,26 @@ def dates_in(mirror, rev):
     return existing
 
 
+def _messages_in(mirror, rev):
+    """{date: [message, ...]} of the mirror commits in `rev` that say more than MSG."""
+    out = {}
+    log = git(mirror, "log", "--format=%x1e%aI%n%B", rev)
+    for record in log.split("\x1e")[1:]:
+        date, _, message = record.partition("\n")
+        if message.strip() != MSG:
+            out.setdefault(canonical_date(date), []).append(message.strip())
+    return out
+
+
+def has_commits(mirror):
+    return os.path.isdir(os.path.join(mirror, ".git")) and _has_ref(mirror, "refs/heads/main")
+
+
 def existing_dates(mirror):
     """Counter of the author dates already on the mirror's `main` (the branch that is written and pushed). A repo
     with no commits yet is simply empty; any other git failure raises (loudly), because treating it as empty would
     duplicate every commit."""
-    if os.path.isdir(os.path.join(mirror, ".git")) and _has_ref(mirror, "refs/heads/main"):
+    if has_commits(mirror):
         return dates_in(mirror, "refs/heads/main")
     return Counter()
 
@@ -71,7 +89,7 @@ def reconcile(mirror, name, email):
       - nothing local yet, or local is behind: local main moves to the remote's;
       - local is ahead (an earlier push failed): nothing to do;
       - both have new commits: local main moves to the remote's, and only the dates the remote does not have yet
-        are written again on top (mirror commits are just dates, so nothing is lost and nothing is doubled).
+        are written again on top, with their messages (so nothing is lost and nothing is doubled).
     Returns a short description of what was done, or None."""
     remote = "refs/remotes/origin/main"
     if not _has_ref(mirror, remote):
@@ -87,9 +105,10 @@ def reconcile(mirror, name, email):
         git(mirror, "update-ref", "refs/heads/main", remote)
         return "caught up with the remote"
     extra = dates_in(mirror, f"{remote}..refs/heads/main") - dates_in(mirror, remote)
+    messages = _messages_in(mirror, f"{remote}..refs/heads/main") if extra else None
     git(mirror, "update-ref", "refs/heads/main", remote)
     if extra:
-        write_commits(mirror, list(extra.elements()), name, email)
+        write_commits(mirror, list(extra.elements()), name, email, messages)
     return f"local and remote both had new commits: rebuilt on the remote, {sum(extra.values())} kept"
 
 
@@ -102,13 +121,15 @@ def is_marked(mirror):
 
 
 def only_mirror_commits(mirror):
-    """True if every commit on every local branch is one this tool writes (empty tree, message MSG), or there are
-    none: an older mirror, from before the marker existed, or a fresh clone of one."""
+    """True if every commit on every local branch is one this tool writes (empty tree, and message MSG or
+    the MIRRORED_BY line), or there are none: an older mirror, from before the marker existed, or a fresh clone of one."""
     empty_tree = subprocess.run(["git", "-C", mirror, "hash-object", "-t", "tree", "--stdin"], input="",
                                 capture_output=True, text=True, check=True).stdout.strip()
-    for line in git_lines(mirror, "log", "--branches", "--format=%T %s"):
-        tree, _, subject = line.partition(" ")
-        if tree != empty_tree or subject != MSG:
+    key, _, value = MIRRORED_BY.partition(": ")
+    for line in git_lines(mirror, "log", "--branches",
+                          f"--format=%T%x1f%(trailers:key={key},valueonly,separator=%x2C)%x1f%s"):
+        tree, by, subject = line.split("\x1f", 2)
+        if tree != empty_tree or (subject != MSG and by != value):
             return False
     return True
 

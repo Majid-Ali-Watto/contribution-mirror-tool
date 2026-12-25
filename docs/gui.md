@@ -10,7 +10,7 @@ It is part of the tool (standard library only, nothing to install) and runs only
 | --- | --- |
 | `python3 -I src/mirror.py ui` (or `make ui`) | `py -3 -I src\mirror.py ui` |
 
-With the [desktop app](desktop-app.md), open **Contribution Mirror** from your app menu instead.
+With the [desktop app](desktop-app.md), open **Git Contribution Mirror** from your app menu instead.
 
 The page opens in a window of its own (an app window of Chrome, Edge, Brave or Chromium when one is installed, else a tab of your default browser). The terminal shows the link too; it is the key to the page, so do not share it.
 **Quit** at the top of the page (or **Ctrl+C** in the terminal) stops it. Options: `--port N` (default: any free port), `--no-browser` (only print the link).
@@ -28,8 +28,9 @@ The **Profile** menu at the top chooses which setup the tabs show, e.g. one per 
 
 1. **You.** Your work email(s), your name and personal email for the mirror commits, and the URL of your mirror repo.
    **Check** asks the repo (with your normal git setup) whether it can be reached. **More options:** the mirror folder,
-   pull requests, reviews and issues on or off, the clone cache, and **only dates from / until** (e.g. when you joined
-   or left). **Save** writes your settings file (`.env`, [where it is](configuration.md#where-the-files-are)):
+   [what to copy](configuration.md#copying-more-than-the-date) from each commit besides its date, pull requests, reviews and issues on or off, the clone cache, and **only dates from / until** (e.g. when you joined
+   or left). "From" is filled in with the day of the [last successful sync](configuration.md#from-the-last-successful-sync)
+   until you untick that. **Save** writes your settings file (`.env`, [where it is](configuration.md#where-the-files-are)):
    - on the first save it starts from the template (`templates/env.example`), so the explanations stay in the file;
    - after that only those settings' lines are changed: tokens, comments and advanced options are kept as they are;
    - the file is readable only by you (mode 600 on Linux and macOS).
@@ -41,7 +42,8 @@ The **Profile** menu at the top chooses which setup the tabs show, e.g. one per 
    lists the git repos under a folder so you can add them in one go. **Pause** keeps a project on the list but stops
    reading it (its dates already in the mirror stay); **Resume** reads it again, including what happened while it
    was paused ([pausing](configuration.md#the-project-list-reposjson)). **Remove** takes it off the list. **Save
-   projects** writes the project list; a file in the older format (`remote_repos`) is converted to the single list.
+   projects** writes the project list; a file in the older format (`remote_repos`) is converted to the single list, and
+   one that cannot be read is kept next to it as `repos.json.broken-<time>`.
 3. **Check.** **Check my setup** runs `mirror.py doctor` and lists every check as OK, Warning, Problem or Not checked,
    each problem with how to fix it ([what is checked](getting-started.md#checking-the-setup)). It only reads: nothing
    is changed or pushed.
@@ -52,6 +54,8 @@ The **Profile** menu at the top chooses which setup the tabs show, e.g. one per 
 - **Sync now** asks for confirmation, then writes the new dates to your mirror and pushes them, exactly like
   `scripts/sync.sh`.
 - The output of the run streams live; **Warnings and errors only** filters it. **Stop** ends a run.
+- If a sync fails, the reason is shown under the buttons. Dates that were written but could not be pushed are pushed by
+  the next sync.
 
 Each run is a separate `mirror.py sync` process. It reads the saved settings fresh, it cannot take the page down if
 something goes wrong, and it shares the run lock with the scheduled runs: if one is already going, the page says so.
@@ -67,8 +71,8 @@ list on the command line: `mirror.py accounts`.
 ## Calendar (in Sync)
 
 After a preview or a sync, a contribution-style calendar of the last 12 months shows your mirror: darker means more
-dates that day, and a ring marks the days a preview would add to (or a sync just added to). Point at a day to see its
-numbers. Days are the dates written in the timestamps themselves (each in its own time zone); GitHub may place a
+dates that day, and a ring marks the days a preview would add to (or a sync just added to). Point at a day, or
+move with the arrow keys, to see its numbers. Days are the dates written in the timestamps themselves (each in its own time zone); GitHub may place a
 date near midnight on the neighbouring day.
 
 ## Schedule
@@ -81,7 +85,7 @@ command line. Scheduled runs read the settings and projects saved on the Setup t
 
 ## Logs
 
-A bar per sync (new commits created) from your `mirror.log`, and the log itself, newest first, with a filter for
+A bar per sync (new commits created; a striped bar is far taller than the others and cut to fit) from your `mirror.log`, and the log itself, newest first, with a filter for
 warnings and errors. Tokens inside URLs are shown as `***`. See [logs](logs.md).
 
 ## Security

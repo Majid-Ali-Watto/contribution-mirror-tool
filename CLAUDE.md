@@ -5,8 +5,14 @@ Guidance for Claude Code (and other contributors) working in this repository.
 ## What this is
 
 A command-line tool that copies the **timestamps** of work activity (commits, PRs opened, reviews) into a personal
-repo as empty commits, so a personal GitHub contribution graph reflects work done elsewhere. Nothing but dates may ever
-leave the work repos: no code, messages, paths, hashes, repo or PR names.
+repo as empty commits, so a personal GitHub contribution graph reflects work done elsewhere. By default
+nothing but dates may leave the work repos. Only `MIRROR_COPY` (off by default, the user's choice) adds commit messages,
+hashes and project names; code, paths and PR titles never leave them.
+
+**Names:** the product is "Git Contribution Mirror", its command, packages and scheduler entries `git-contribution-mirror`.
+The repo (`contribution-mirror-tool`), the package folder (`contribution_mirror`), the per-user folders (`settings.APP`),
+`~/contribution-mirror-clones` and the git marker (`mirror_repo.MARKER`) keep the old name on purpose: existing setups
+depend on them.
 
 ## Commands
 
@@ -75,8 +81,10 @@ a plain command that also works without make.
 | `repos.py` | The project list, `repos.json` (paths and URLs in one `"repos"` list; `"paused"` names entries runs skip; legacy `"remote_repos"` still read). `read_entries` returns a `ProjectList(entries, paused, legacy)`; `select_sources` returns (repos, URLs, paused (repos, URLs)). The page's helpers: `save_entries`, `clean_entries`, `check_entry`, `find_under` |
 | `scan.py`, `gitutil.py` | Fetch/clone in parallel, stream `git log`, count each commit once across repos. Kept clones (with a commit-graph) in the clone cache, pruned by `prune_cache`; temporary clones (cache `off`) go in `<log_dir>/tmp`; `clear_tmp` empties it at the start of each run |
 | `mirror_repo.py` | Read mirror dates, reconcile with the remote, write via one `git fast-import`. `ensure_repo` writes only to a repo marked `contribution-mirror.mirror=true` (or one with only mirror commits, then marked) |
+| `details.py` | `MIRROR_COPY` / `--copy`: what a mirror commit says besides its date. Copied text must go through `harmless()` (no references, `@names`, co-author lines or credentials: pushed text can close issues and notify people) |
 | `push.py` | Remote safety check, push, https-token fallback (token must own the mirror on GitHub/GitLab/Gitea; elsewhere only the credential helper) |
 | `credentials.py`, `providers/` | Find logins, pick the work account, one file per host API |
+| `last_sync.py` | The 'from' day of a `sync` while `MIRROR_SINCE` is empty (`Config.since == "auto"`): `last-sync.json`, tied to a fingerprint of the setup |
 | `activity.py`, `state.py` | PR/review scan per host, incremental window, `api-state.json` in the log folder (version 2) |
 | `fsutil.py` | Private files and folders: `write_private` (0600, atomic), `private_dir` (0700), `make_private`. Settings, logs and state go through these |
 | `report.py` | What a run prints and logs, and reading them back: `parse_result`, `read_logs`, `SUMMARY_RE`. The page depends on these formats |
@@ -90,11 +98,15 @@ a plain command that also works without make.
 - **Dedupe is by timestamp string.** Every date must be in one spelling: `gitutil.canonical_date` (UTC is `Z`, since
   git < 2.45 prints `+00:00`) for git output, `timeutil.to_utc_z` for API output. A new date source must use them, or
   every run re-creates commits.
+- **Dedupe stays by date** with `MIRROR_COPY` too: details only change the message of new commits, never which are
+  written. Such commits end with `settings.MIRRORED_BY`, which `only_mirror_commits` recognises.
 - **Commits are read with `--branches --tags --remotes`**, not `--all` (that would count stashes). `gitutil.source_commits`
-  makes two passes: `--author` (yours), then `--grep` for messages naming your email, keeping only commits with a
+  makes two passes, at the same time: `--author` (yours), and `--grep` for messages naming your email, keeping only commits with a
   `Co-authored-by: ... <email>` trailer. Messages stay in memory; never log or store them.
 - **Date limits** (`MIRROR_SINCE`/`MIRROR_UNTIL`, `--since`/`--until`) are applied in `cli._run` to every source by the
   timestamp's own calendar day (`timeutil.in_range`), after the scan and before the compare.
+- **The automatic 'from' day** (`last_sync.py`) moves only after a push and a scan without any `warn()`
+  (`RunResult.complete`): a warning for something harmless would freeze it. What it leaves out must stay reported (`left out`).
 - **Token trust:** `WORK_TOKEN`, `WORK_<HOST>_TOKEN` and conventional env vars only go to hosts in `KNOWN_HOSTS`,
   `GIT_HOST_PROVIDERS` or with a `WORK_*_API_URL` (`providers.trusted`). A probed host only gets its CLI login and
   credential-helper entry.
@@ -128,6 +140,8 @@ a plain command that also works without make.
   run lock.
 - **Version:** `contribution_mirror.__version__` is the only place it is written (pyproject reads it). Bump it with a
   `CHANGELOG.md` entry; `tests/test_cli.py` checks the changelog has the current version.
+- **Stopping a run:** SIGTERM sets `gitutil.STOP`: `run_git` starts nothing more (`STOPPED`, never retried with a token),
+  `scan_all` drops the projects still waiting, and `cli.main` ends with `os._exit` once every `finally` has run.
 - **`run_lock` is re-entrant** in one process (`sync` holds it around `cli.run`, which takes it too).
 - **ssh:** parallel work fetches get `BatchMode=yes` unless the user set `GIT_SSH_COMMAND`, `GIT_SSH` or
   `core.sshCommand`. `user_ssh_command(None)` reads only global/system config, never the current folder's repo.
@@ -137,6 +151,7 @@ a plain command that also works without make.
 - **The OS scheduler is the only record** of what is set up: `current()` reads it back (timer file, plists, `schtasks
   /Query /XML`), `apply(login, daily, time, tz)` makes it match. Never add a separate "schedule settings" file: it
   would drift from what is really installed.
+- `OLD_NAME` / `OLD_LABEL` / `OLD_TASKS` are the names before 1.4.0: `current()` reads them too and `plan()` removes them.
 - `plan()` is pure and takes `existing` file contents: only changed launchd agents are reloaded (reloading the login
   agent would run a sync because of `RunAtLoad`); a changed systemd timer is restarted; both off = uninstall.
   Commands that may fail harmlessly are `Cmd(..., may_fail=True)`.
@@ -196,14 +211,14 @@ against `tests/_server.FakeHost` (see `tests/test_providers.py`) and add it to t
 
 ## Desktop app (`packaging/`)
 
-- `packaging/build.py` runs PyInstaller (`contribution-mirror.spec`, **`--onedir` only**: one-file unpacks on every
+- `packaging/build.py` runs PyInstaller (`git-contribution-mirror.spec`, **`--onedir` only**: one-file unpacks on every
   start, and the tool restarts itself for every run) and makes this OS's installer: `.deb` (dpkg-deb), `.dmg`
-  (hdiutil), setup `.exe` (Inno Setup, `windows/contribution-mirror.iss`, per-user). `release.yml` builds all four on a
+  (hdiutil), setup `.exe` (Inno Setup, `windows/git-contribution-mirror.iss`, per-user). `release.yml` builds all four on a
   `v*` tag (must equal `__version__`) into a **draft** release. PyInstaller is a build tool only, pinned with hashes in
   `requirements-build.txt`; the tool itself stays standard library only.
 - **`settings.FROZEN`** (the built program): `self_command()` returns just `[sys.executable]` (no `-I`/`-u`/script; the
   spec builds it unbuffered). With no arguments `cli.main` opens the page. On Windows a second, windowless
-  `contribution-mirror-w.exe` (no console, `sys.stdout` is `None`: `_console_safe` sends it to devnull) is what the
+  `git-contribution-mirror-w.exe` (no console, `sys.stdout` is `None`: `_console_safe` sends it to devnull) is what the
   Start menu and the scheduled tasks start (`schedule.render_windows`).
 - An installed app has no terminal: **Quit** on the page (`POST /api/quit`) stops the server.
 

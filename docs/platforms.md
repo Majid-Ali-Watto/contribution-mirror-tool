@@ -41,9 +41,9 @@ does the same ([GUI](gui.md)). Details in [scheduling](scheduling.md).
 
 | System | What is created |
 | --- | --- |
-| Linux | `~/.config/systemd/user/contribution-mirror.service` and `.timer`; the timer runs 5 minutes after login and daily |
-| macOS | `~/Library/LaunchAgents/dev.contribution-mirror.login.plist` (runs at login, after a 60 s delay) and `...daily.plist` |
-| Windows | Task Scheduler tasks `contribution-mirror-login` (at logon, 5 minute delay) and `contribution-mirror-daily`, run with `pythonw` so no console window appears |
+| Linux | `~/.config/systemd/user/git-contribution-mirror.service` and `.timer`; the timer runs 5 minutes after login and daily |
+| macOS | `~/Library/LaunchAgents/dev.git-contribution-mirror.login.plist` (runs at login, after a 60 s delay) and `...daily.plist` |
+| Windows | Task Scheduler tasks `git-contribution-mirror-login` (at logon, 5 minute delay) and `git-contribution-mirror-daily`, run with `pythonw` so no console window appears |
 
 Each run waits up to about 5 minutes for the network, syncs, and shows a notification. Details in
 [scheduling](scheduling.md).

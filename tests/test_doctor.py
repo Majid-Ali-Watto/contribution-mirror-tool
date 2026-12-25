@@ -171,6 +171,13 @@ class GitHubAccount(unittest.TestCase):
         self.assertEqual((c["Personal email"].status, c["Mirror repo settings"].status), ("ok", "ok"))
         self.assertIn("Include private contributions", c["Mirror repo settings"].detail)
 
+    def test_a_public_mirror_with_commit_details_is_a_warning(self):
+        public = (200, {"private": False, "default_branch": "main"})
+        self.assertEqual(self.run_with(repo=public)["Mirror repo settings"].status, "ok")
+        with mock.patch.object(self.CFG, "copy", ("message",)):
+            check = self.run_with(repo=public)["Mirror repo settings"]
+        self.assertEqual((check.status, "anyone can read them" in check.detail), ("warn", True))
+
     def test_unverified_or_unknown_email_is_a_failure(self):
         c = self.run_with(emails=(200, [{"email": "me@personal.com", "verified": False}]))
         self.assertEqual(c["Personal email"].status, "fail")

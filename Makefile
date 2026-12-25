@@ -11,14 +11,14 @@ PYTHON ?= $(shell command -v python3 2>/dev/null || command -v python 2>/dev/nul
 MIRROR := $(PYTHON) -I src/mirror.py
 TIME ?= 18:00
 BUILD_VENV := .venv-build
-DEB = $(or $(wildcard dist/installers/contribution-mirror_*.deb),$(error no .deb in dist/installers/: run make app first))
+DEB = $(or $(wildcard dist/installers/git-contribution-mirror_*.deb),$(error no .deb in dist/installers/: run make app first))
 
 .DEFAULT_GOAL := help
 .PHONY: help setup ui preview sync accounts doctor schedule schedule-login schedule-daily schedule-off schedule-status \
         test check clean app app-tools app-clean deb-install deb-remove deb-info
 
 help: ## show the targets
-	@echo "Contribution mirror: common commands (variables: PYTHON=$(PYTHON) TIME=$(TIME))"
+	@echo "Git Contribution Mirror: common commands (variables: PYTHON=$(PYTHON) TIME=$(TIME))"
 	@echo
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-zA-Z_-]*:.*## / {printf "  make %-17s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
@@ -75,11 +75,11 @@ app: app-tools ## build the desktop app and this system's installer into dist/in
 deb-info: ## show the built .deb's details and files
 	dpkg-deb --info $(DEB) && dpkg-deb --contents $(DEB)
 
-deb-install: ## install (or update to) the built .deb, asks for your password; then open Contribution Mirror from the app menu
+deb-install: ## install (or update to) the built .deb, asks for your password; then open Git Contribution Mirror from the app menu
 	sudo apt install $(abspath $(DEB))
 
 deb-remove: ## uninstall the .deb (settings and logs are kept; turn automatic runs off first: make schedule-off)
-	sudo apt remove contribution-mirror
+	sudo apt remove git-contribution-mirror
 
 app-clean: ## remove the app build output and the build tools (build/, dist/, .venv-build/)
 	rm -rf build dist $(BUILD_VENV)

@@ -99,6 +99,15 @@ class WaitBeforeRetry(unittest.TestCase):
         self.assertEqual(self.wait(500, {}, attempt=3), 8)
         self.assertEqual(self.wait(429, {"retry-after": "3600"}), httpapi.MAX_WAIT)
 
+    def test_a_retry_sends_the_same_headers(self):
+        """Without the login GitHub answers a search with public results only, which looks like success."""
+        with FakeHost() as host, mock.patch.object(httpapi.time, "sleep"):
+            answers = iter([(503, {}), (429, {}), (200, {"ok": True})])
+            host.routes["/x"] = lambda q: next(answers)
+            with mock.patch.object(httpapi, "wait_seconds", lambda *a: 0):
+                Api(host.url, {"Authorization": "Bearer t"}).post("/x", {"q": 1})
+        self.assertEqual([(r["auth"], r["query"]) for r in host.requests], [("Bearer t", {"q": 1})] * 3)
+
     def test_a_long_wait_is_announced(self):
         with FakeHost() as host, mock.patch.object(httpapi.time, "sleep"), \
                 mock.patch.object(httpapi, "warn") as warn, \

@@ -12,7 +12,8 @@ MIRROR_ENV_FILE, MIRROR_REPOS_FILE and MIRROR_LOG_DIR still override each file o
 import os
 import sys
 
-MSG = "mirror"   # commit message of every mirror commit
+MSG = "mirror"   # commit message of a mirror commit (more only with MIRROR_COPY, see details.py)
+MIRRORED_BY = "Mirrored-by: git-contribution-mirror"     # last lines of a mirror commit that has details: how it is recognised
 APP = "contribution-mirror"
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -59,8 +60,8 @@ REPOS_TEMPLATE = os.path.join(TEMPLATES, "repos.example.json")
 
 def command_name():
     """What the user types to run this tool, for messages and help: `mirror.py` (short for `python3 -I src/mirror.py`)
-    in a checkout, `contribution-mirror` when installed (pipx)."""
-    return "mirror.py" if IN_CHECKOUT else "contribution-mirror"
+    in a checkout, `git-contribution-mirror` when installed (pipx)."""
+    return "mirror.py" if IN_CHECKOUT else "git-contribution-mirror"
 
 
 def self_command(python=None, extra_flags=(), frozen=None):

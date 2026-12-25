@@ -2,14 +2,14 @@
 
 ## What it reads and writes
 
-- **Reads** (from work repos): the author email and author date of each commit, plus its hash, which is kept only in memory during the run so that a commit found in two listed repos (a fork, or the same project cloned twice) counts once. For commits whose message contains one of your work emails, the message is read too, in memory, only to find a `Co-authored-by:` line naming you. No paths are read, and no hash or message is stored or written.
+- **Reads** (from work repos): the author email and author date of each commit, plus its hash, which is kept only in memory during the run so that a commit found in two listed repos (a fork, or the same project cloned twice) counts once. For commits whose message contains one of your work emails, the message is read too, in memory, only to find a `Co-authored-by:` line naming you. No paths are read, and by default no hash or message is stored or written.
 - **Reads** (from your work host's REST API, using a login found automatically): only the timestamp of each pull / merge request you opened, each review you made and each issue you opened in the last 365 days, in the repos of the owners (organisations, users, workspaces) of the projects you listed (on GitLab: the listed projects), as far as each host provides them: see [hosts](hosts.md). Nothing else is stored (no titles, repos, PR numbers).
-- **Never copies** into the mirror: code, file names, paths, commit messages, hashes or repo names.
-- **Writes**: empty commits with the message `mirror`, your personal name and email, and the original date, into the mirror repo only. The mirror folder must be one this tool made or marked as its own ([configuration](configuration.md#the-mirror-folder)).
+- **Never copies** into the mirror: code, file names, paths or pull request titles. Commit messages, hashes and project names are copied only if you [turn that on](configuration.md#copying-more-than-the-date) (`MIRROR_COPY`).
+- **Writes**: empty commits with the message `mirror` (or the details you chose), your personal name and email, and the original date, into the mirror repo only. The mirror folder must be one this tool made or marked as its own ([configuration](configuration.md#the-mirror-folder)).
 - **Never modifies** your work: before scanning it runs `git fetch` in the work clones, which only updates remote-tracking refs (no branches, working tree, uncommitted changes or `--prune`). Repos that are not cloned locally are cloned as a bare, tree-less clone (commit metadata only: a few hundred KB for a small project, tens of MB for a long history, and everything if the host does not support tree-less clones) and **kept between runs** in `~/contribution-mirror-clones` (private to you), so each later run only fetches new commits. The clone of a project you remove from the list is deleted by the next run. With `MIRROR_CLONE_CACHE=off` they go into a temporary folder inside your log folder instead (`tmp/`, private to you, not the system temp folder) and are **deleted right after** the scan ([configuration](configuration.md)).
 - A run that is stopped still cleans up. On Linux and macOS, SIGTERM (the page's **Stop**, or a scheduler stopping the job) ends the run through its cleanup, and the page's Stop also ends git and every other program the run started. On Windows the process tree is ended, so the cleanup may not run: the next run empties `tmp/` before it starts (under the run lock), so nothing is left behind for long.
 - A host that ignores the tree-less filter (`--filter=tree:0`) sends the full file contents into the clone. That is why the clones are kept in owner-only folders, never in a shared temp folder.
-- Repo folder names appear **only** in the local log, never in the mirror repo.
+- Repo folder names appear **only** in the local log, never in the mirror repo (unless `MIRROR_COPY` includes `repo`).
 
 ## The steps of a run
 
@@ -32,7 +32,7 @@ Before the core, `sync` fetches your personal repo and builds on what is already
 
 **Issues you opened** (same switch and window as PRs and reviews): GitHub counts them on your graph, so they are mirrored from GitHub (search, by creation time), GitLab (your issue events in the listed projects) and Gitea / Forgejo (issue search by creator). Bitbucket and Azure DevOps have no such list.
 
-**Date limits:** with `MIRROR_SINCE` / `MIRROR_UNTIL` (or `--since` / `--until`), every date outside the range is left out, commits and API items alike; the run prints how many. Dates already in the mirror stay.
+**Date limits:** with `MIRROR_SINCE` / `MIRROR_UNTIL` (or `--since` / `--until`), every date outside the range is left out, commits and API items alike; the run prints how many. Dates already in the mirror stay. By default the range starts at [the last successful sync](configuration.md#from-the-last-successful-sync).
 
 **Commits:** `git log --branches --tags --remotes` is used (merge commits included, because GitHub counts merges you author on the default branch). Not `--all`: that would also count your latest stash (as 2-3 commits) and backup refs. So these are included:
 

@@ -10,11 +10,11 @@
   <a href="https://majidev.netlify.app"><img alt="Portfolio" src="https://img.shields.io/badge/portfolio-majidev.netlify.app-0A66C2.svg"></a>
 </p>
 
-# Contribution Mirror
+# Git Contribution Mirror
 
 Copies the **timestamps** of your work activity (commits, pull requests, reviews) into a separate personal repo as empty commits, so your personal GitHub contribution graph reflects your work without exposing any work code.
 
-- **Nothing private is copied.** Only dates are read and written: no code, file names, paths, commit messages, hashes, repo names or PR titles. Your work repos are never modified. [Details](docs/how-it-works.md)
+- **Nothing private is copied unless you choose it.** By default only dates are written: no code, file names, paths, commit messages, hashes, repo names or PR titles. You can [turn on](docs/configuration.md#copying-more-than-the-date) messages, hashes and project names; code, file names and PR titles are never copied. Your work repos are never modified. [Details](docs/how-it-works.md)
 - **Works on Linux, macOS and Windows.** One Python implementation, thin wrappers for each shell. [Platforms](docs/platforms.md)
 - **Works with any git host, in any combination.** Work repos on GitHub, GitLab, Bitbucket, Azure DevOps, Gitea/Forgejo or anything else that speaks git, mirrored into a repo on the same host or another one. GitHub to GitHub is the verified setup. [Hosts](docs/hosts.md)
 - **No setup beyond your project URLs.** It uses ssh, https or the host's CLI, whichever you already use. [Authentication](docs/authentication.md)
@@ -105,7 +105,7 @@ contribution-mirror-tool/
 ├── README.md
 ├── CLAUDE.md                   notes for contributors and Claude Code: rules, layout, pitfalls
 ├── Makefile                    short forms of the common commands (make help)
-├── pyproject.toml              packaging metadata only (pipx install . adds a contribution-mirror command)
+├── pyproject.toml              packaging metadata only (pipx install . adds a git-contribution-mirror command)
 ├── config/                     optional, see above
 │   └── (optional) .env, repos.json   only in a checkout that already had them; otherwise see docs/configuration.md
 ├── scripts/                    one-line wrappers around the Python entry point
@@ -126,11 +126,13 @@ contribution-mirror-tool/
 │       ├── config.py, envfile.py, settings.py      your settings, safe .env parser, paths and limits
 │       ├── repos.py            which projects to scan (paths, URLs, grouping by host)
 │       ├── scan.py, gitutil.py reading commit dates, running git, auth environment
+│       ├── details.py          what else to copy besides the date, if you choose to (`MIRROR_COPY`)
 │       ├── remotes.py          URL parsing: owner/repo, ssh alias -> real host, Azure DevOps forms
 │       ├── credentials.py      find a login automatically and pick the right account
 │       ├── httpapi.py          small HTTPS JSON client (retries, https-only tokens)
 │       ├── providers/          one small file per git host: github, gitlab, bitbucket, azure, gitea
 │       ├── activity.py, state.py   PRs and reviews: account, window, incremental scans (per host)
+│       ├── last_sync.py        the day of the last successful sync, from which the next one reads
 │       ├── runlock.py          one run at a time
 │       ├── mirror_repo.py      read the mirror, catch up with your personal repo, write new empty commits
 │       ├── report.py           the output of a run, and reading it and the logs back (the page uses this)
@@ -173,7 +175,7 @@ contribution-mirror-tool/
 - Python 3.9+ (standard library only) and git, on Linux, macOS or Windows. Nothing else to install: the host CLIs (`gh`, `glab`, `az`) are optional.
 - For PR and review mirroring: any login that can see your projects (an https credential helper, the host's CLI, or a `WORK_*TOKEN`). Without one, commits are still mirrored.
 - Desktop notifications and automatic runs use what your system has (`notify-send` / systemd, `osascript` / launchd, PowerShell / Task Scheduler) and are optional.
-- Optional install: `pipx install .` from this folder gives a `contribution-mirror` command with the same options as `src/mirror.py` (the tool has no dependencies). Running from the folder needs no install ([usage](docs/usage.md#installing-optional)).
+- Optional install: `pipx install .` from this folder gives a `git-contribution-mirror` command with the same options as `src/mirror.py` (the tool has no dependencies). Running from the folder needs no install ([usage](docs/usage.md#installing-optional)).
 
 ## Tests
 

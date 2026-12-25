@@ -52,7 +52,7 @@ def probe(host):
         conn = None
         try:
             conn = http.client.HTTPSConnection(host, timeout=5, context=ssl.create_default_context())
-            conn.request("GET", path, headers={"User-Agent": "contribution-mirror"})
+            conn.request("GET", path, headers={"User-Agent": "git-contribution-mirror"})
             r = conn.getresponse()
             body = r.read(2000)
         except (OSError, http.client.HTTPException, ssl.SSLError):

@@ -157,7 +157,7 @@ class Security(Server):
     def test_the_page_loads_and_is_locked_down(self):
         status, body, headers = self.request("GET", "/", token=False)
         self.assertEqual(status, 200)
-        self.assertIn(b"Contribution Mirror", body)
+        self.assertIn(b"Git Contribution Mirror", body)
         self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
         self.assertEqual((headers["X-Frame-Options"], headers["Referrer-Policy"]), ("DENY", "no-referrer"))
         for path in ("/app.js", "/app.css", "/theme.js"):
@@ -257,6 +257,15 @@ class Settings(Server):
         self.assertIn("'from' is after 'until'", body["error"])
         status, state, _ = self.request("POST", "/api/settings", self.settings(MIRROR_SINCE="2025-03-01"))
         self.assertEqual((status, state["settings"]["MIRROR_SINCE"]), (200, "2025-03-01"))
+        for sent, saved in (("off", "off"), ("", "")):            # no limit; from the last successful sync
+            _, state, _ = self.request("POST", "/api/settings", self.settings(MIRROR_SINCE=sent, MIRROR_UNTIL="2026-01-01"))
+            self.assertEqual((state["settings"]["MIRROR_SINCE"], state["last_sync"]), (saved, ""))
+
+    def test_the_day_of_the_last_successful_sync_is_sent_to_the_page(self):
+        with mock.patch.object(ui.last_sync, "since", return_value="2026-03-10") as since:
+            _, state, _ = self.request("GET", "/api/state")
+        self.assertEqual(state["last_sync"], "2026-03-10")
+        self.assertEqual(since.call_args[0][1:], (self.app.repos_path, self.app.log_dir(), ""))
 
     def test_profiles_have_their_own_files(self):
         _, state, _ = self.request("GET", "/api/state")
@@ -285,6 +294,58 @@ class Settings(Server):
         status, body, _ = self.request("POST", "/api/settings", self.settings(PERSONAL_NAME="a\nWORK_TOKEN=x"))
         self.assertEqual(status, 400)                                    # no injecting a second line
         self.assertFalse(os.path.exists(self.env_path))
+
+
+class ProblemsAreExplained(Server):
+    """An error the page can show, never a dropped connection ("lost its connection to the tool")."""
+    def test_a_settings_file_that_cannot_be_read(self):
+        os.makedirs(os.path.dirname(self.env_path))
+        with open(self.env_path, "w") as f:
+            f.write("ghp_SECRET\n")
+        for method, path, body in (("GET", "/api/state", None), ("POST", "/api/profile", {"name": ""})):
+            status, answer, _ = self.request(method, path, body)
+            self.assertEqual(status, 400)
+            self.assertIn("bad line 1", answer["error"])
+            self.assertNotIn("SECRET", answer["error"])
+
+    def test_a_folder_that_cannot_be_written(self):
+        with mock.patch.object(ui.envfile, "update", side_effect=PermissionError(13, "Permission denied", "/x/.env")):
+            status, answer, _ = self.request("POST", "/api/settings", self.settings())
+        self.assertEqual((status, answer["error"]), (500, "Permission denied: /x/.env"))
+
+    def test_a_token_that_is_not_ascii_is_refused(self):
+        self.assertEqual(self.request("GET", "/api/state", token="\xe9")[0], 403)
+        self.assertEqual(self.request("POST", "/api/session", {"code": "\xe9"}, token=False)[0], 403)
+
+    def test_a_name_git_cannot_write_is_refused(self):
+        for over in ({"PERSONAL_NAME": "Al <x>"}, {"PERSONAL_EMAIL": "<a@b.co>"}):
+            self.assertEqual(self.request("POST", "/api/settings", self.settings(**over))[0], 400, over)
+
+    def test_saving_over_a_broken_project_list_keeps_the_old_file(self):
+        os.makedirs(os.path.dirname(self.repos_path))
+        with open(self.repos_path, "w") as f:
+            f.write('{"repos": ["/a", "/b",]}')
+        status, state, _ = self.request("POST", "/api/repos", {"repos": ["/new"]})
+        self.assertEqual((status, [r["entry"] for r in state["repos"]]), (200, ["/new"]))
+        with open(state["repos_kept"]) as f:
+            self.assertEqual(f.read(), '{"repos": ["/a", "/b",]}')
+        self.assertIsNone(self.request("POST", "/api/repos", {"repos": ["/new"]})[1]["repos_kept"])   # fine now
+
+    def test_only_the_templates_examples(self):
+        self.request("POST", "/api/settings", self.settings())
+        examples = sorted(ui.repolist.example_entries())
+        _, state, _ = self.request("POST", "/api/repos", {"repos": examples})
+        self.assertFalse(state["ready"])
+        self.assertTrue(all(r["example"] for r in state["repos"]))
+
+
+class CopySetting(Server):
+    def test_it_is_off_by_default_checked_and_saved(self):
+        self.assertEqual(self.request("GET", "/api/state")[1]["settings"]["MIRROR_COPY"], "")
+        _, state, _ = self.request("POST", "/api/settings", self.settings(MIRROR_COPY="hash, subject"))
+        self.assertEqual(state["settings"]["MIRROR_COPY"], "subject,hash")
+        status, body, _ = self.request("POST", "/api/settings", self.settings(MIRROR_COPY="code"))
+        self.assertEqual((status, "cannot copy 'code'" in body["error"]), (400, True))
 
 
 class Projects(Server):
@@ -417,6 +478,22 @@ class Runs(Server):
         self.wait()
 
 
+    def test_another_profile_does_not_show_this_ones_run(self):
+        self.request("POST", "/api/run", {"mode": "preview"})
+        self.wait()
+        self.assertIsNotNone(self.request("POST", "/api/profile", {"name": ""})[1]["job"])        # the same profile
+        self.assertIsNone(self.request("POST", "/api/profile", {"name": "acme"})[1]["job"])
+
+    def test_new_lines_still_arrive_after_old_ones_were_dropped(self):
+        with mock.patch.object(ui, "MAX_LINES", 5):
+            job = ui.Job("sync", [sys.executable, "-I", "-c", "for i in range(12): print(i)"], dict(os.environ))
+            job.reader.join(30)
+        view = job.view(10)
+        self.assertEqual((view["lines"], view["since"]), (["10", "11"], 12))
+        self.assertEqual(job.view(0)["lines"], ["7", "8", "9", "10", "11"])
+        self.assertEqual(job.view(None)["lines"], [])
+
+
 @unittest.skipIf(os.name == "nt", "Windows ends the process tree with taskkill instead")
 class Cancel(unittest.TestCase):
     def test_cancel_stops_the_programs_a_run_started_too(self):
@@ -440,6 +517,7 @@ class Cancel(unittest.TestCase):
             job.cancel()
             job.reader.join(timeout=30)
             self.assertFalse(job.running)
+            self.assertTrue(job.view()["stopped"])                   # shown as "Stopped", not as a failure
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 try:
@@ -520,6 +598,16 @@ class LogView(Server):
         os.environ["MIRROR_LOG_DIR"] = os.path.join(self.tmp.name, "no-logs-yet")     # never the real logs/
         status, body, _ = self.request("GET", "/api/logs")
         self.assertEqual((status, body["entries"], body["runs"]), (200, [], []))
+
+
+class ManyLogLines(unittest.TestCase):
+    def test_runs_older_than_the_newest_lines_are_still_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "mirror.log"), "w") as f:
+                f.write("2026-01-01 10:00:00,000 INFO SUMMARY mode=apply repos=1 matching=2 already_mirrored=1 created=1 | x\n"
+                        + "2026-01-02 10:00:00,000 WARNING w\n" * 50)
+            logs = ui.read_logs(d, limit=10)
+        self.assertEqual((len(logs["entries"]), [r["new"] for r in logs["runs"]]), (10, [1]))
 
 
 class Parsing(unittest.TestCase):

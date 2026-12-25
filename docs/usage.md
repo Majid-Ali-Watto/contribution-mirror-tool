@@ -7,10 +7,10 @@ On Linux and macOS, `make help` lists short forms of every common command (`make
 ## Installing (optional)
 
 Running from the checkout needs nothing: `python3 -I src/mirror.py <command>` works as it is, and is what the rest of this
-page shows. To get a `contribution-mirror` command instead, install the checkout (the tool has no dependencies):
+page shows. To get a `git-contribution-mirror` command instead, install the checkout (the tool has no dependencies):
 
 ```bash
-pipx install .                        # from the project folder; then: contribution-mirror sync
+pipx install .                        # from the project folder; then: git-contribution-mirror sync
 pipx install --force .                # after a git pull, to install the new code
 ```
 
@@ -40,7 +40,7 @@ scripts/sync.sh --dry-run my-repo     # preview for one folder
 
 | Option | What it does |
 | --- | --- |
-| `--version` | Print the version, e.g. `contribution-mirror 1.1.0`. What changed in each version: [CHANGELOG](../CHANGELOG.md). |
+| `--version` | Print the version, e.g. `git-contribution-mirror 1.1.0`. What changed in each version: [CHANGELOG](../CHANGELOG.md). |
 | `--profile NAME` | Work on profile NAME for this command, e.g. `mirror.py --profile acme sync` ([profiles](configuration.md#profiles-several-setups)). |
 
 ## Other commands
@@ -83,7 +83,8 @@ python3 -I src/mirror.py \
 | `--no-fetch` | Optional. Skip `git fetch` of the work repos and the clones of URL entries (offline / fastest). |
 | `--log-dir` | Optional. Folder for `mirror.log`, `api-state.json`, `mirror.lock` and the temporary clones in `tmp/` (default: your log folder, see [configuration](configuration.md#where-the-files-are)). |
 | `--dates-out` | Optional. Also write the dates per day (already mirrored, and new) to this JSON file; the setup page uses it for its calendar. `sync` takes it too. |
-| `--since`, `--until` | Optional. Only mirror dates on or after / on or before this day (`YYYY-MM-DD`). `MIRROR_SINCE` / `MIRROR_UNTIL` for `sync`. |
+| `--since`, `--until` | Optional. Only mirror dates on or after / on or before this day (`YYYY-MM-DD`). `MIRROR_SINCE` / `MIRROR_UNTIL` for `sync`, which by default starts at [the last successful sync](configuration.md#from-the-last-successful-sync). |
+| `--copy` | Optional. Also copy this from each new commit: `subject` or `message`, `hash`, `repo`, comma-separated ([details](configuration.md#copying-more-than-the-date)). `MIRROR_COPY` for `sync`. |
 | `--clone-cache` | Optional. Keep the clones of URL entries in this folder and only fetch new commits on later runs; clones of projects no longer listed are deleted. Without it the core run uses temporary clones; `sync` passes `MIRROR_CLONE_CACHE` (default `~/contribution-mirror-clones`, `off` for temporary clones). |
 
 `-I` (Python's isolated mode) is used so a stray file in the current directory can never shadow the code; `src/mirror.py` adds only its own folder to the import path.

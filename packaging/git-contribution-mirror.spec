@@ -2,10 +2,10 @@
 # temporary folder on every start, and this program is started often (every sync from the page, every scheduled run).
 # Run it through packaging/build.py, which also makes the installer.
 #
-#   Linux    dist/contribution-mirror/contribution-mirror
-#   Windows  dist/contribution-mirror/contribution-mirror.exe     (console: the command line, and the page's runs)
-#            dist/contribution-mirror/contribution-mirror-w.exe   (no console: the app menu entry, scheduled runs)
-#   macOS    dist/Contribution Mirror.app  (Contents/MacOS/contribution-mirror is the command)
+#   Linux    dist/git-contribution-mirror/git-contribution-mirror
+#   Windows  dist/git-contribution-mirror/git-contribution-mirror.exe     (console: the command line, and the page's runs)
+#            dist/git-contribution-mirror/git-contribution-mirror-w.exe   (no console: the app menu entry, scheduled runs)
+#   macOS    dist/Git Contribution Mirror.app  (Contents/MacOS/git-contribution-mirror is the command)
 import os
 import sys
 
@@ -40,17 +40,17 @@ def program(name, console):
                codesign_identity=None, entitlements_file=None)
 
 
-programs = [program("contribution-mirror", console=sys.platform != "darwin")]
+programs = [program("git-contribution-mirror", console=sys.platform != "darwin")]
 if sys.platform == "win32":
-    programs.append(program("contribution-mirror-w", console=False))
+    programs.append(program("git-contribution-mirror-w", console=False))
 
-folder = COLLECT(*programs, a.binaries, a.datas, strip=False, upx=False, name="contribution-mirror")
+folder = COLLECT(*programs, a.binaries, a.datas, strip=False, upx=False, name="git-contribution-mirror")
 
 if sys.platform == "darwin":
     app = BUNDLE(
         folder,
-        name="Contribution Mirror.app",
-        bundle_identifier="dev.contribution-mirror",
+        name="Git Contribution Mirror.app",
+        bundle_identifier="dev.git-contribution-mirror",
         version=__version__,
         info_plist={
             "CFBundleShortVersionString": __version__,

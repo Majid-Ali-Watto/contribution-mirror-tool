@@ -8,11 +8,11 @@
 
 [Setup]
 AppId={{2DF256B7-F745-4BF8-8F52-94D1319F7EC6}
-AppName=Contribution Mirror
+AppName=Git Contribution Mirror
 AppVersion={#AppVersion}
-AppVerName=Contribution Mirror {#AppVersion}
-DefaultDirName={autopf}\Contribution Mirror
-DefaultGroupName=Contribution Mirror
+AppVerName=Git Contribution Mirror {#AppVersion}
+DefaultDirName={autopf}\Git Contribution Mirror
+DefaultGroupName=Git Contribution Mirror
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -22,8 +22,8 @@ OutputBaseFilename={#OutputName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\contribution-mirror.exe
-UninstallDisplayName=Contribution Mirror
+UninstallDisplayIcon={app}\git-contribution-mirror.exe
+UninstallDisplayName=Git Contribution Mirror
 CloseApplications=yes
 
 [Tasks]
@@ -38,12 +38,12 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 ; The windowless program: the page opens in the browser and is stopped with Quit on the page.
-Name: "{autoprograms}\Contribution Mirror"; Filename: "{app}\contribution-mirror-w.exe"; Parameters: "ui"; Comment: "Open the setup and sync page"
-Name: "{autodesktop}\Contribution Mirror"; Filename: "{app}\contribution-mirror-w.exe"; Parameters: "ui"; Tasks: desktopicon
+Name: "{autoprograms}\Git Contribution Mirror"; Filename: "{app}\git-contribution-mirror-w.exe"; Parameters: "ui"; Comment: "Open the setup and sync page"
+Name: "{autodesktop}\Git Contribution Mirror"; Filename: "{app}\git-contribution-mirror-w.exe"; Parameters: "ui"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\contribution-mirror-w.exe"; Parameters: "ui"; Description: "Open Contribution Mirror"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\git-contribution-mirror-w.exe"; Parameters: "ui"; Description: "Open Git Contribution Mirror"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 ; Automatic runs would start a program that is no longer there: remove them first. Settings and logs are kept.
-Filename: "{app}\contribution-mirror-w.exe"; Parameters: "schedule uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveSchedule"
+Filename: "{app}\git-contribution-mirror-w.exe"; Parameters: "schedule uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveSchedule"

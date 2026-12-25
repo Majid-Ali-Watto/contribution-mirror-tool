@@ -33,10 +33,10 @@ def parse(text, source="env file"):
         if line.startswith("export "):
             line = line[7:].lstrip()
         if "=" not in line:
-            raise EnvFileError(f"bad line {n} in {source} (expected KEY=VALUE): {raw.strip()}")
+            raise EnvFileError(f"bad line {n} in {source} (expected KEY=VALUE)")   # never the text: it may be a token
         key, value = (x.strip() for x in line.split("=", 1))
         if not KEY_RE.match(key):
-            raise EnvFileError(f"bad variable name in {source} line {n}: {key}")
+            raise EnvFileError(f"bad variable name in {source} line {n}")
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         out[key] = expand(value)

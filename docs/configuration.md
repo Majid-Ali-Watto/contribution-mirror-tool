@@ -58,7 +58,8 @@ Plain `KEY=VALUE` lines, one per line. Comments go on their own line (no inline 
 | `WORK_<HOST>_API_URL` | Self-hosted servers whose API is not at the usual place, e.g. `WORK_GITHUB_API_URL=https://github.example.com/api/v3`. Hosts: `GITHUB`, `GITLAB`, `BITBUCKET`, `AZURE_DEVOPS`, `GITEA`. |
 | `GIT_HOST_PROVIDERS` | Tell the tool what a self-hosted server is, e.g. `git.corp.com=gitlab,code.corp.com=gitea`. |
 | `MIRROR_PR_REVIEWS` | `off` mirrors commits only (no pull requests, reviews or issues). |
-| `MIRROR_SINCE`, `MIRROR_UNTIL` | Only mirror dates on or after / on or before a day, `YYYY-MM-DD` (e.g. when you joined or left). Each date is compared by its calendar day in its own time zone, as the graph shows it. Empty: no limit. Dates already in the mirror are never removed. |
+| `MIRROR_SINCE`, `MIRROR_UNTIL` | Only mirror dates on or after / on or before a day, `YYYY-MM-DD` (e.g. when you joined or left). Each date is compared by its calendar day in its own time zone, as the graph shows it. Dates already in the mirror are never removed. `MIRROR_UNTIL` empty: no limit. `MIRROR_SINCE` empty: [from the last successful sync](#from-the-last-successful-sync); `off`: no limit. |
+| `MIRROR_COPY` | What else to copy from each new commit besides its date: `subject` or `message`, `hash`, `repo`. Empty: nothing. See [copying more than the date](#copying-more-than-the-date). |
 | `PERSONAL_SSH_KEY` | SSH key used **only** for pushing to the mirror (handy for unattended runs without an agent). Any path works, spaces included. |
 | `MIRROR_LOG_DIR` | Where `mirror.log`, `api-state.json`, `mirror.lock` and the temporary clones (`tmp/`) go. Default: your log folder (see [where the files are](#where-the-files-are)). |
 | `MIRROR_CLONE_CACHE` | The folder in which the clones of URL entries are kept between runs, so later runs only fetch new commits (faster for long histories). Default: empty = `~/contribution-mirror-clones`, created owner-only. `off`: temporary clones, deleted after each run. The kept clones hold the commit metadata of those repos (authors, dates, messages; no file contents unless the host ignores tree-less clones), so keep the folder private and out of a cloud-synced folder (Documents is often synced to iCloud or OneDrive). The clone of a project you remove from the list is deleted by the next run; nothing else in the folder is touched. |
@@ -67,6 +68,45 @@ Plain `KEY=VALUE` lines, one per line. Comments go on their own line (no inline 
 
 A variable already set in your shell overrides the file. Keep the file private: `mirror.py setup` creates it with mode 600, and
 the page keeps it that way. This matters most if it holds a token: on Linux and macOS each run warns if other users can read it.
+
+## From the last successful sync
+
+While `MIRROR_SINCE` is empty, a sync reads dates from the day of the last successful sync, and moves that day forward
+when it is done (`last-sync.json` in your log folder). There is no limit, so everything is read:
+
+- on the first sync, and when the mirror has no commits;
+- after the setup changed: a project added, removed, paused or resumed, another email, mirror, `MIRROR_UNTIL` or GitHub user;
+- when only some folders are synced (`sync <folder>`).
+
+The day moves only when everything could be read and pushed. A sync with any warning (e.g. a project that could not be
+fetched) keeps the older day, so nothing from that project is skipped.
+
+**Dates that turn up late are left out**: commits made before that day but pushed or fetched after it. The run says how
+many (`left out: ...`), and so do the page, the log and the notification of an automatic run. To add them, set
+`MIRROR_SINCE=off` (on the page: untick **From the last successful sync** and empty the day) and sync. If you often push
+work days later, keep it `off`: a sync never adds a date twice either way.
+
+## Copying more than the date
+
+By default a mirror commit has only the original date and the message `mirror`. `MIRROR_COPY` (on the page: **More options >
+Copy from each commit**) adds more, comma-separated, e.g. `MIRROR_COPY=subject,hash`:
+
+| Value | What the mirror commit gets |
+| --- | --- |
+| `subject` | the first line of the original message |
+| `message` | the whole message |
+| `hash` | a line `Source-commit: <hash>` |
+| `repo` | a line `Source-repo: <name>` (the folder's or repo's name) |
+
+- **This is information about your work.** It is pushed to your mirror repo: check your employer's policy and keep the repo
+  private. `mirror.py doctor` warns if it is public.
+- Only commits added from then on get the details. Commits already in the mirror are not rewritten, and turning it off
+  later does not remove what was pushed.
+- Pull requests, reviews and issues are always dates only. Code, file names and paths are never copied.
+- A copied message cannot act on your git host: references (`#12`, `acme/app#12`), `@names` and links are broken with an
+  invisible character, so nothing is closed, linked or notified. Lines that credit a person (`Co-authored-by:`,
+  `Signed-off-by:`) are left out, and credentials in URLs become `***`. Other text is copied as it is, so a secret written
+  in a message would be copied too.
 
 ## The project list (`repos.json`)
 

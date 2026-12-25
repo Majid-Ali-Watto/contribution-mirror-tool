@@ -3,6 +3,7 @@ import os
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from collections import Counter
 from unittest import mock
@@ -40,6 +41,24 @@ class CountedOnce(unittest.TestCase):
     def test_two_different_commits_at_the_same_second_both_count(self):
         got = scan.count_once([("a", {"h1": "2026-01-01T00:00:00Z"}), ("b", {"h2": "2026-01-01T00:00:00Z"})])
         self.assertEqual(sum((got[0][1] + got[1][1]).values()), 2)
+
+
+class Stopping(unittest.TestCase):
+    def test_projects_still_waiting_are_not_read(self):
+        started = []
+
+        def stopped(repo, creds):
+            started.append(repo)
+            time.sleep(0.05)
+            raise SystemExit(143)
+        with mock.patch.object(scan, "fetch_repo", stopped), self.assertRaises(SystemExit):
+            scan.scan_all([f"/r{i}" for i in range(200)], [], {"me"}, NO_LOGIN)
+        self.assertLess(len(started), 100)
+
+    def test_an_entry_is_never_read_as_an_option(self):
+        with mock.patch.object(scan, "run_git", return_value="failed") as run:
+            scan._clone("--upload-pack=x@h:o/r", "/target", NO_LOGIN)
+        self.assertEqual(run.call_args[0][0][-3:], ["--", "--upload-pack=x@h:o/r", "/target"])
 
 
 class CloneCache(unittest.TestCase):
