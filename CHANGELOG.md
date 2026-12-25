@@ -4,7 +4,7 @@ What changed in each version. `mirror.py --version` (`git-contribution-mirror --
 version you have; the setup page shows it under its title. To update a checkout: `git pull`. An installed copy:
 `pipx install --force <wheel URL>` with the wheel of the newest release, or `pipx install --force .` from a checkout.
 
-## 1.4.0 (unreleased)
+## 1.4.0 (2026-12-25)
 
 ### Changed
 - **The tool is now called Git Contribution Mirror**, and an installed copy's command is `git-contribution-mirror`
